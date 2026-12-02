@@ -8,7 +8,7 @@ Run WebAssembly components in Hyperlight micro VMs from .NET, with typed binding
 * `Hyperlight.Wasm` is the runtime library. It wraps the native `hyperlight-wasm-capi` library.
 * `Hyperlight.Wasm.Build` generates C# from WIT at build time, which needs no Rust toolchain. It can also build the guest runtime and components. Visual Studio builds need Visual Studio 2026 or later.
 
-Both target .NET 10 or later. The published packages hold native libraries for linux-x64, win-x64 and osx-arm64. Release versions end in `-preview`. Development builds of `main` are attached to the `dev-latest` GitHub release. To use one, download both `.nupkg` files into a directory and add it as a package source with `dotnet nuget add source <directory>`.
+Both target .NET 8 or later. Building bindings needs the .NET 8 SDK or later and C# 12 or later. The published packages hold native libraries for linux-x64, win-x64 and osx-arm64. Release versions end in `-preview`. Development builds of `main` are attached to the `dev-latest` GitHub release. To use one, download both `.nupkg` files into a directory and add it as a package source with `dotnet nuget add source <directory>`.
 
 ## Usage
 
@@ -82,7 +82,7 @@ macOS lets a process use Hypervisor.framework only when its executable is signed
 
 ```sh
 dotnet publish -c Release -r osx-arm64 -p:PublishSingleFile=true
-codesign -f -s - --entitlements macos-entitlements.plist bin/Release/net10.0/osx-arm64/publish/MyApp
+codesign -f -s - --entitlements macos-entitlements.plist bin/Release/net8.0/osx-arm64/publish/MyApp
 ```
 
 `dotnet MyApp.dll` and `dotnet test` run inside the `dotnet` host, so they cannot create sandboxes on macOS. Test projects that build as executables, such as xUnit.net v3 ones, can be signed the same way and run directly.

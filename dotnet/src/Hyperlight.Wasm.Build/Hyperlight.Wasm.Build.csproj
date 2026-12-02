@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>Experimental. Generates C# bindings for Hyperlight.Wasm from WIT files listed as HyperlightWit items.</Description>
     <PackageTags>hyperlight;wasm;webassembly;component;wit;bindgen</PackageTags>

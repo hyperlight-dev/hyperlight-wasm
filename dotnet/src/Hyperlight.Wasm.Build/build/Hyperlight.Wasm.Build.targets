@@ -1,11 +1,11 @@
 <Project>
 
   <PropertyGroup>
-    <HyperlightBindgenTaskAssembly Condition="'$(HyperlightBindgenTaskAssembly)' == ''">$(MSBuildThisFileDirectory)../tasks/net10.0/Hyperlight.Wasm.Build.dll</HyperlightBindgenTaskAssembly>
+    <HyperlightBindgenTaskAssembly Condition="'$(HyperlightBindgenTaskAssembly)' == ''">$(MSBuildThisFileDirectory)../tasks/net8.0/Hyperlight.Wasm.Build.dll</HyperlightBindgenTaskAssembly>
     <_HyperlightBindgenFile Condition="$([MSBuild]::IsOSPlatform('Windows'))">hyperlight_wasm_csharp_bindgen.dll</_HyperlightBindgenFile>
     <_HyperlightBindgenFile Condition="$([MSBuild]::IsOSPlatform('Linux'))">libhyperlight_wasm_csharp_bindgen.so</_HyperlightBindgenFile>
     <_HyperlightBindgenFile Condition="$([MSBuild]::IsOSPlatform('OSX'))">libhyperlight_wasm_csharp_bindgen.dylib</_HyperlightBindgenFile>
-    <HyperlightBindgenLibrary Condition="'$(HyperlightBindgenLibrary)' == ''">$(MSBuildThisFileDirectory)../tasks/net10.0/runtimes/$(NETCoreSdkPortableRuntimeIdentifier)/native/$(_HyperlightBindgenFile)</HyperlightBindgenLibrary>
+    <HyperlightBindgenLibrary Condition="'$(HyperlightBindgenLibrary)' == ''">$(MSBuildThisFileDirectory)../tasks/net8.0/runtimes/$(NETCoreSdkPortableRuntimeIdentifier)/native/$(_HyperlightBindgenFile)</HyperlightBindgenLibrary>
   </PropertyGroup>
 
   <!-- A separate task host keeps the native library from staying loaded in reused MSBuild nodes.
