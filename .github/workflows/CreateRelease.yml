@@ -2,6 +2,16 @@
 name: Create a Release
 on:
   workflow_dispatch:
+    inputs:
+      ecosystem:
+        description: Publish everything, or only the .NET packages from a patch branch
+        type: choice
+        options: [all, dotnet]
+        default: all
+      dotnet_version:
+        description: Optional NuGet version override for a .NET-only patch (for example, 0.17.1-preview)
+        type: string
+        default: ""
   push:
     branches: [ release/**, main ]
 
@@ -10,12 +20,57 @@ permissions:
   id-token: write  # Required for crates.io and NuGet trusted publishing
 
 jobs:
-  
+  validate-options:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      dotnet_only: ${{ steps.options.outputs.dotnet_only }}
+      dotnet_version: ${{ steps.options.outputs.dotnet_version }}
+    steps:
+    - name: Validate manual publishing options
+      id: options
+      env:
+        ECOSYSTEM: ${{ inputs.ecosystem }}
+        DOTNET_VERSION: ${{ inputs.dotnet_version }}
+      shell: bash
+      run: |
+        dotnet_only=false
+        if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+          case "$ECOSYSTEM" in
+            dotnet)
+              if [[ "$GITHUB_REF" != refs/heads/patch/dotnet-* ]]; then
+                echo "::error::.NET-only publishing requires a patch/dotnet-* branch."
+                exit 1
+              fi
+              dotnet_only=true
+              ;;
+            all)
+              if [[ -n "$DOTNET_VERSION" ]]; then
+                echo "::error::dotnet_version is only allowed when ecosystem is dotnet."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::Select ecosystem all or dotnet."
+              exit 1
+              ;;
+          esac
+          if [[ -n "$DOTNET_VERSION" && ! "$DOTNET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+            echo "::error::dotnet_version must be a three-part version with an optional prerelease suffix."
+            exit 1
+          fi
+        fi
+        echo "dotnet_only=$dotnet_only" >> "$GITHUB_OUTPUT"
+        echo "dotnet_version=$DOTNET_VERSION" >> "$GITHUB_OUTPUT"
+
   benchmarks:
+    needs: [ validate-options ]
+    if: needs.validate-options.outputs.dotnet_only != 'true'
     uses: ./.github/workflows/Benchmarks.yml
 
   # Builds the native libraries of the experimental .NET packages.
   dotnet-native:
+    needs: [ validate-options ]
     timeout-minutes: 60
     permissions:
       contents: read
@@ -55,7 +110,7 @@ jobs:
 
   # Packs the experimental .NET packages with every native library.
   dotnet-pack:
-    needs: [ dotnet-native ]
+    needs: [ dotnet-native, validate-options ]
     timeout-minutes: 15
     permissions:
       contents: read
@@ -82,7 +137,9 @@ jobs:
       # Other builds are development builds of the next minor release.
       run: |
         version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "hyperlight-wasm") | .version')
-        if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+        if [[ "$DOTNET_ONLY" == true ]]; then
+          package_version=${DOTNET_VERSION:-$version-preview}
+        elif [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
           if [[ "$version" != "${GITHUB_REF#refs/heads/release/v}" ]]; then
             echo "::error::hyperlight-wasm is version $version, but the branch is ${GITHUB_REF#refs/heads/}"
             exit 1
@@ -95,6 +152,8 @@ jobs:
         just dotnet-pack-prebuilt "$package_version"
         echo "version=$package_version" >> "$GITHUB_OUTPUT"
       env:
+        DOTNET_ONLY: ${{ needs.validate-options.outputs.dotnet_only }}
+        DOTNET_VERSION: ${{ needs.validate-options.outputs.dotnet_version }}
         # Reading metadata needs no particular toolchain.
         RUSTUP_TOOLCHAIN: stable
       shell: bash
@@ -110,8 +169,8 @@ jobs:
 
   publish:
     # see https://github.com/orgs/community/discussions/26286#discussioncomment-3251208 for why we need to check the ref
-    if: ${{ contains(github.ref, 'refs/heads/release/') }} ||  ${{ github.ref=='refs/heads/main' }}
-    needs: [ benchmarks ]
+    if: needs.validate-options.outputs.dotnet_only != 'true' && (contains(github.ref, 'refs/heads/release/') || github.ref == 'refs/heads/main')
+    needs: [ benchmarks, validate-options ]
     # LLVM 18 has no apt.llvm.org packages for Ubuntu 26.04.
     runs-on: ubuntu-24.04
     steps:
@@ -195,8 +254,11 @@ jobs:
 
   # A separate job, so a .NET failure cannot block the crates.io release.
   publish-dotnet:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
-    needs: [ publish, dotnet-pack ]
+    if: >-
+      !cancelled() && needs.dotnet-pack.result == 'success' &&
+      ((needs.validate-options.outputs.dotnet_only == 'true' && needs.publish.result == 'skipped') ||
+       (needs.publish.result == 'success' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))))
+    needs: [ publish, dotnet-pack, validate-options ]
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     env:
@@ -208,19 +270,19 @@ jobs:
         name: dotnet-packages
         path: dotnet-packages
     - name: Set up .NET
-      if: startsWith(github.ref, 'refs/heads/release/')
+      if: startsWith(github.ref, 'refs/heads/release/') || needs.validate-options.outputs.dotnet_only == 'true'
       uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
       with:
         dotnet-version: 10.0.x
     - name: Authenticate with NuGet
-      if: startsWith(github.ref, 'refs/heads/release/')
+      if: startsWith(github.ref, 'refs/heads/release/') || needs.validate-options.outputs.dotnet_only == 'true'
       uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841  # v1.2.0
       id: nuget-login
       with:
         user: ${{ vars.NUGET_USER }}
     # The symbol package is pushed on its own, so a retry pushes it even when its package exists.
     - name: Publish to NuGet
-      if: startsWith(github.ref, 'refs/heads/release/')
+      if: startsWith(github.ref, 'refs/heads/release/') || needs.validate-options.outputs.dotnet_only == 'true'
       run: |
         push() {
           dotnet nuget push "dotnet-packages/$1" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate "${@:2}"
@@ -232,6 +294,7 @@ jobs:
         NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
       shell: bash
     - name: Attach packages to the release
+      if: needs.validate-options.outputs.dotnet_only != 'true'
       run: |
         files=(
           "dotnet-packages/Hyperlight.Wasm.$VERSION.nupkg"
