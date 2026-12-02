@@ -187,7 +187,7 @@ run-examples-components target=default-target features="":
 dotnet-test-assets target=default-target features="":
     cargo build -p hyperlight-wasm-capi -p hyperlight-wasm-csharp-bindgen {{ if features =="" {''} else {"--no-default-features -F kvm -F " + features } }} --profile={{ if target == "debug" {"dev"} else { target } }}
 
-# Runs the .NET tests. Needs the .NET 10 SDK or later.
+# Runs the .NET tests. Needs the .NET 8 SDK or later.
 dotnet-test target=default-target features="": (build-rust-component-examples target features) (dotnet-test-prebuilt target features)
 
 # Runs the .NET tests on the component_sample component that build-ci-examples builds. The test
@@ -213,8 +213,8 @@ dotnet-run-tests target *args:
 [macos]
 dotnet-run-tests target *args:
     dotnet build {{ dotnet-tests }} -c {{ if target == "debug" {"Debug"} else {"Release"} }} {{ args }}
-    codesign -f -s - --entitlements dev/macos-entitlements.plist {{ dotnet-tests }}/bin/{{ if target == "debug" {"Debug"} else {"Release"} }}/net10.0/Hyperlight.Wasm.Tests
-    {{ dotnet-tests }}/bin/{{ if target == "debug" {"Debug"} else {"Release"} }}/net10.0/Hyperlight.Wasm.Tests
+    codesign -f -s - --entitlements dev/macos-entitlements.plist {{ dotnet-tests }}/bin/{{ if target == "debug" {"Debug"} else {"Release"} }}/net8.0/Hyperlight.Wasm.Tests
+    {{ dotnet-tests }}/bin/{{ if target == "debug" {"Debug"} else {"Release"} }}/net8.0/Hyperlight.Wasm.Tests
 
 # Packs the .NET packages for this machine's runtime identifier into dotnet/artifacts
 dotnet-pack target="release":

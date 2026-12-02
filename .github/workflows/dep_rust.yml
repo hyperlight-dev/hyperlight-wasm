@@ -170,13 +170,20 @@ jobs:
         run:  just test ${{ matrix.config }} ${{ env.FEATURES }}
         working-directory: ./src/hyperlight_wasm
 
-      - name: Set up .NET
+      - name: Set up .NET 8
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 8.0.x
 
-      - name: Test .NET packages
-        run: just dotnet-test-prebuilt ${{ matrix.config }} ${{ env.FEATURES }}
+      - name: Test .NET packages with SDK 8
+        run: |
+          printf '%s\n' '{"sdk":{"version":"8.0.100","rollForward":"latestFeature"}}' > global.json
+          dotnet --version | grep '^8\.0\.'
+          just dotnet-test-prebuilt ${{ matrix.config }} ${{ env.FEATURES }}
+
+      - name: Remove test SDK selection
+        if: always()
+        run: rm -f global.json
 
       - name: Install github-cli (Windows)
         if: runner.os == 'Windows'

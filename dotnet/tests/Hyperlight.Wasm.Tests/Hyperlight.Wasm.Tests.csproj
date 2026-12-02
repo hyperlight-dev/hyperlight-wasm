@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RootNamespace>Hyperlight.Wasm.Tests</RootNamespace>
@@ -9,7 +9,7 @@
     <NoWarn>$(NoWarn);xUnit1051</NoWarn>
     <RepoRoot>$(MSBuildThisFileDirectory)../../../</RepoRoot>
     <!-- Use the generator from this repository instead of the package layout. -->
-    <HyperlightBindgenTaskAssembly>$(MSBuildThisFileDirectory)../../src/Hyperlight.Wasm.Build/bin/$(Configuration)/net10.0/Hyperlight.Wasm.Build.dll</HyperlightBindgenTaskAssembly>
+    <HyperlightBindgenTaskAssembly>$(MSBuildThisFileDirectory)../../src/Hyperlight.Wasm.Build/bin/$(Configuration)/net8.0/Hyperlight.Wasm.Build.dll</HyperlightBindgenTaskAssembly>
     <HyperlightBindgenLibrary>$(HyperlightNativeDir)$(HyperlightNativePrefix)hyperlight_wasm_csharp_bindgen$(HyperlightNativeSuffix)</HyperlightBindgenLibrary>
   </PropertyGroup>
 
