@@ -8,14 +8,14 @@ Run WebAssembly components in Hyperlight micro VMs from .NET, with typed binding
 * `Hyperlight.Wasm` is the runtime library. It wraps the native `hyperlight-wasm-capi` library.
 * `Hyperlight.Wasm.Build` generates C# from WIT at build time, which needs no Rust toolchain. It can also build the guest runtime and components. Visual Studio builds need Visual Studio 2026 or later.
 
-Both target .NET 10 or later. The published packages hold native libraries for linux-x64, win-x64 and osx-arm64. Release versions end in `-preview`. Development builds of `main` are attached to the `dev-latest` GitHub release. To use one, download both `.nupkg` files into a directory and add it as a package source with `dotnet nuget add source <directory>`.
+Both target .NET 8 or later. Building bindings needs the .NET 8 SDK or later and C# 12 or later. The published packages hold native libraries for linux-x64, win-x64 and osx-arm64. Release versions end in `-preview`. Development builds of `main` are attached to the `dev-latest` GitHub release. To use one, download both `.nupkg` files into a directory and add it as a package source with `dotnet nuget add source <directory>`.
 
 ## Usage
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Hyperlight.Wasm" Version="0.17.0-preview" />
-  <PackageReference Include="Hyperlight.Wasm.Build" Version="0.17.0-preview" />
+  <PackageReference Include="Hyperlight.Wasm" Version="0.17.1-preview" />
+  <PackageReference Include="Hyperlight.Wasm.Build" Version="0.17.1-preview" />
   <HyperlightWit Include="wit/example.wit" World="example" />
 </ItemGroup>
 ```
@@ -42,12 +42,17 @@ uint sum = component.Adder.Add(1, 2);
 
 ## Guest runtime and components
 
-A component needs a guest runtime built for its WIT world, because the runtime's guest bindings are generated when it is compiled. Components must be precompiled. The runtime, the precompiled component and the packages must come from the same hyperlight-wasm version.
+A component needs a guest runtime built for its WIT world, because the runtime's guest bindings are generated when it is compiled. Components must be precompiled. The guest runtime and precompiled component must match the packages' underlying hyperlight-wasm version, which can differ from the NuGet version for .NET-only patches.
 
-Both steps use `hyperlight-wasm-aot`, which needs rustup and clang. Its runtime build is experimental, and uses Rust 1.94.1 unless `RUSTUP_TOOLCHAIN` is set. Install the packages' version without the `-preview` suffix:
+| NuGet package version (both packages) | Minimum .NET version | Native libraries and `hyperlight-wasm-aot` version |
+| --- | --- | --- |
+| `0.17.0-preview` | 10 | `0.17.0` |
+| `0.17.1-preview` | 8 | `0.17.0` |
+
+Both steps use `hyperlight-wasm-aot`, which needs rustup and clang. Its runtime build is experimental, and uses Rust 1.94.1 unless `RUSTUP_TOOLCHAIN` is set. For either package version above, install version 0.17.0, not 0.17.1:
 
 ```sh
-cargo install --locked hyperlight-wasm-aot --version <version>
+cargo install --locked hyperlight-wasm-aot --version 0.17.0
 ```
 
 For development packages, the `dev-latest` release notes give the commands that install it from their commit. The `repository` element of a package's `.nuspec` also holds its commit.
@@ -82,7 +87,7 @@ macOS lets a process use Hypervisor.framework only when its executable is signed
 
 ```sh
 dotnet publish -c Release -r osx-arm64 -p:PublishSingleFile=true
-codesign -f -s - --entitlements macos-entitlements.plist bin/Release/net10.0/osx-arm64/publish/MyApp
+codesign -f -s - --entitlements macos-entitlements.plist bin/Release/net8.0/osx-arm64/publish/MyApp
 ```
 
 `dotnet MyApp.dll` and `dotnet test` run inside the `dotnet` host, so they cannot create sandboxes on macOS. Test projects that build as executables, such as xUnit.net v3 ones, can be signed the same way and run directly.
