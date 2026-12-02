@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Prerelease] - Unreleased
 
+## [NuGet 0.17.1-preview] - Unreleased
+
+This is a .NET-only patch. The native libraries, guest runtime and `hyperlight-wasm-aot` remain at hyperlight-wasm 0.17.0; no Cargo crates are republished.
+
+### Changed
+
+* Support .NET 8 and later in `Hyperlight.Wasm` and `Hyperlight.Wasm.Build`, including binding generation with the .NET 8 SDK and C# 12.
+
 ## [v0.17.0] - 2026-11
 
 ### Added
