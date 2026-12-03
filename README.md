@@ -19,50 +19,68 @@ Hyperlight Wasm embeds [Wasmtime](https://wasmtime.dev/) inside a [Hyperlight](h
 
 ## Why Hyperlight Wasm?
 
-While WebAssembly on its own provides a strong software sandbox, running Wasmtime inside a Hyperlight micro VM adds a hardware-enforced hypervisor boundary for defense in depth. Even if a guest exploits a vulnerability in the WebAssembly runtime to gain arbitrary code execution, it remains confined to the VM. Use it for untrusted WebAssembly workloads that need both low latency and VM-level isolation.
+While WebAssembly on its own provides a strong software sandbox, running Wasmtime inside a Hyperlight micro VM adds a hardware-enforced hypervisor boundary for defense in depth. Even if a guest exploits a vulnerability in the WebAssembly runtime to gain arbitrary code execution, it remains confined to the VM. Use it for untrusted WebAssembly workloads that need both low latency and VM-level isolation. For a deeper dive, see the [WasmCon talk](https://www.youtube.com/watch?v=jwta07eFEJE).
 
-## Component Model Configuration
+## Example
 
-Hyperlight Wasm supports synchronous WebAssembly Component Model (Preview 2) components. There is no built-in WASI implementation. The guest links only the imports declared in the WIT world, and the host provides their implementations.
-
-Set `WIT_WORLD` to a binary-encoded component type when building `hyperlight-wasm` so the guest runtime is specialized for that world:
-
-```console
-wasm-tools component wit -w -o world.wasm world.wit
-WIT_WORLD=/path/to/world.wasm cargo build -p hyperlight-wasm
-```
-
-The guest binary also accepts a `.wit` file or a directory of `.wit` files in `WIT_WORLD`. Calling `hyperlight_component_macro::host_bindgen!()` with no arguments reads `WIT_WORLD` and requires the binary encoding. See [src/hyperlight_wasm/examples/component_greeter_example/main.rs](./src/hyperlight_wasm/examples/component_greeter_example/main.rs) and the [sockets sample](https://aka.ms/hyperlight-wasm-sockets-sample) for examples.
-
-### Selecting a specific world
-
-When a WIT file defines multiple worlds, set `WIT_WORLD_NAME` to choose which world to build. If unset, the last world in the file is used.
+Define the host and guest interface in WIT (`greeter.wit`):
 
 ```wit
-package example:worlds;
+package example:greeter;
 
-world http-world {
-    export http-interface;
+interface host {
+    prefix: func() -> string;
 }
 
-world queue-world {
-    export queue-interface;
+interface greeter {
+    greet: func(name: string) -> string;
+}
+
+world greeter-world {
+    import host;
+    export greeter;
 }
 ```
 
-```console
-WIT_WORLD=/path/to/world.wasm WIT_WORLD_NAME=http-world cargo build -p hyperlight-wasm
+Guest (Rust component) implements the exported interface and calls the host import:
+
+```rust
+impl Guest for Component {
+    fn greet(name: String) -> String {
+        let prefix = host::prefix();
+        format!("{prefix} {name}!")
+    }
+}
 ```
 
-### Debugging the component macro
-
-Set `HYPERLIGHT_COMPONENT_MACRO_DEBUG` to write the expanded macro output to a file:
+Build the guest runtime for that WIT world and precompile the component:
 
 ```console
-cargo clean -p hyperlight-wasm
-WIT_WORLD=/path/to/world.wasm HYPERLIGHT_COMPONENT_MACRO_DEBUG=/tmp/guest.rs cargo build -p hyperlight-wasm
-HYPERLIGHT_COMPONENT_MACRO_DEBUG=/tmp/host.rs cargo build
+WIT_WORLD=/path/to/greeter.wit cargo build -p hyperlight-wasm
+cargo run -p hyperlight-wasm-aot compile --component greeter.wasm greeter.aot
 ```
+
+Host (Rust) generates bindings directly from the WIT file, registers the host implementation, loads the component, and calls it:
+
+```rust
+mod bindings {
+    hyperlight_component_macro::host_bindgen!(wit: "greeter.wit");
+}
+
+let mut proto = SandboxBuilder::new().build()?;
+let rt = bindings::register_host_functions(&mut proto, state)?;
+
+let sb = proto.load_runtime()?.load_module("greeter.aot")?;
+let mut wrapped = bindings::GreeterWorldSandbox { sb, rt };
+let greeter = bindings::example::greeter::GreeterWorldExports::greeter(&mut wrapped);
+
+let greeting = greeter.greet("World".to_string())?;
+println!("{greeting}"); // "Hello World!"
+```
+
+Guest state persists across calls. Use `snapshot()` and `restore()` on `LoadedWasmSandbox` to save and reset VM memory between calls.
+
+See [docs/component-model.md](./docs/component-model.md) for full Component Model configuration (multi-world packages, macro debugging, and binary-encoded WIT), [RustDev.md](./RustDev.md) for core module usage and the sandbox lifecycle, and [src/hyperlight_wasm/examples](./src/hyperlight_wasm/examples) for runnable examples.
 
 ## Other Languages
 
@@ -152,7 +170,7 @@ cargo run --example helloworld
 | [dotnet](./dotnet) | .NET runtime and build packages with C# bindings generated from WIT |
 | [src/examples_common](./src/examples_common) | Shared helpers for host examples |
 | [src/tests](./src/tests) | C and Rust guest Wasm modules and components for tests and examples |
-| [docs](./docs) | Guides for [observability](./docs/observability.md) and [debugging Wasm modules](./docs/wasm-modules-debugging.md) |
+| [docs](./docs) | Guides for [Component Model configuration](./docs/component-model.md), [observability](./docs/observability.md), and [debugging Wasm modules](./docs/wasm-modules-debugging.md) |
 
 ## Related Projects
 
