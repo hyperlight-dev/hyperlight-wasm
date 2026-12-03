@@ -1,162 +1,197 @@
-# Hyperlight-Wasm - Run Wasm Modules in a Virtual Machine backed sandbox
+<div align="center">
+    <h1>Hyperlight Wasm</h1>
+    <img src="https://raw.githubusercontent.com/hyperlight-dev/hyperlight/refs/heads/main/docs/assets/hyperlight-logo.png" width="150px" alt="hyperlight logo"/>
+    <p>
+        Run WebAssembly components and modules inside lightweight, hypervisor-isolated micro VMs.<br>
+        Part of <a href="https://github.com/hyperlight-dev/hyperlight">Hyperlight</a>, a <a href="https://www.cncf.io/projects/hyperlight/">Cloud Native Computing Foundation</a> sandbox project.
+    </p>
+</div>
 
-_Hyperlight-Wasm_ is a component that enables Wasm Modules to be run inside lightweight  Virtual Machine backed Sandbox. Its purpose is to enable applications to  safely run untrusted or third party Wasm code within a VM with very low latency/overhead. It is built on top of [Hyperlight](https://github.com/hyperlight-dev/hyperlight).
+> Status: Hyperlight and Hyperlight Wasm are pre-1.0. The API may change between releases, and upgrading may require code changes.
 
-Hyperlight-Wasm currently supports running applications using either the [Windows Hypervisor Platform](https://docs.microsoft.com/en-us/virtualization/api/#windows-hypervisor-platform) on Windows, [KVM](https://www.linux-kvm.org/page/Main_Page) on Linux or [/dev/mshv](https://github.com/rust-vmm/mshv).
+Hyperlight Wasm embeds [Wasmtime](https://wasmtime.dev/) inside a [Hyperlight](https://github.com/hyperlight-dev/hyperlight) micro VM so you can run untrusted or third-party WebAssembly code with hardware-backed isolation, millisecond startup, and microsecond-scale function calls. You embed it as a library in your application, precompile your WebAssembly component or module, and call guest functions across the VM boundary.
 
-WARNING: This is experimental code. It is not considered production-grade by its developers, neither is it "supported" software.
+* Runs ahead-of-time compiled WebAssembly Component Model (Preview 2) components and core modules on Wasmtime inside a Hyperlight micro VM
+* Runs with no guest kernel or OS in the VM
+* Host and guest communicate through WIT-generated component bindings or typed function calls
+* Sandboxed by default with no access to the host filesystem, network, or environment unless exposed through host functions
+* Snapshot and restore support resets VM state between calls to reuse sandboxes
 
-This repo contains hyperlight-wasm along with a couple of sample Wasm modules and an example host application that can be used to either test or try it out.
+## Why Hyperlight Wasm?
 
-This document contains instructions on  building `Hyperlight-Wasm`. For usage instructions, please see [RustDev.md](./RustDev.md).
+While WebAssembly on its own provides a strong software sandbox, running Wasmtime inside a Hyperlight micro VM adds a hardware-enforced hypervisor boundary for defense in depth. Even if a guest exploits a vulnerability in the WebAssembly runtime to gain arbitrary code execution, it remains confined to the VM. Use it for untrusted WebAssembly workloads that need both low latency and VM-level isolation. For a deeper dive, see the [WasmCon talk](https://www.youtube.com/watch?v=jwta07eFEJE).
 
-## Prerequisites
+## Example
 
-### Windows
+Define the host and guest interface in WIT (`greeter.wit`):
 
-Make sure the following are installed:
+```wit
+package example:greeter;
 
-1. [Rust](https://www.rust-lang.org/tools/install)
-1. [just](https://github.com/casey/just).  is used as a command runner  `cargo install just`. Do not install `just` with Chocolately because it installs an older incompatible version, make sure to use at least version 1.5.0 if not installed through cargo.
-1. [pwsh](https://github.com/PowerShell/PowerShell)
-1. [git](https://gitforwindows.org/)
-1. [GitHub CLI](https://github.com/cli/cli#installation)
-1. [wasm-tools](https://github.com/bytecodealliance/wasm-tools?tab=readme-ov-file#installation)
-1. [cargo component](https://github.com/bytecodealliance/cargo-component?tab=readme-ov-file#installation)   
+interface host {
+    prefix: func() -> string;
+}
 
-Ensure that Windows Hypervisor Platform is enabled:
+interface greeter {
+    greet: func(name: string) -> string;
+}
 
-```PowerShell
-Enable-WindowsOptionalFeature -Online -FeatureName HyperVisorPlatform
+world greeter-world {
+    import host;
+    export greeter;
+}
 ```
 
-### Linux
+Guest (Rust component) implements the exported interface and calls the host import:
 
-#### Ubuntu/KVM
-
-Make sure the following are installed:
-
-1. build-essential: `sudo apt install build-essential`
-1. [Rust](https://www.rust-lang.org/tools/install) `curl --proto '=https' --tlsv1.3 https://sh.rustup.rs -sSf | sh`
-1. [just](https://github.com/casey/just).  is used as a command runner  `cargo install just`. Do not install `just` through a package manager as it may install an older incompatible version, make sure to use at least version 1.5.0 if not installed through cargo.
-1. [GitHub CLI](https://github.com/cli/cli#installation)
-1. [wasm-tools](https://github.com/bytecodealliance/wasm-tools?tab=readme-ov-file#installation)
-1. [cargo component](https://github.com/bytecodealliance/cargo-component?tab=readme-ov-file#installation)   
-
-Ensure that KVM is enabled: On an Azure VM using a size that supports nested virtualisation:
-
-`sudo apt install cpu-checker && kvm-ok`
-
-If KVM is installed and available you should see the output
-
-``` console
-INFO: /dev/kvm exists
-KVM acceleration can be used
+```rust
+impl Guest for Component {
+    fn greet(name: String) -> String {
+        let prefix = host::prefix();
+        format!("{prefix} {name}!")
+    }
+}
 ```
 
-You should also add your user to the kvm group: `sudo adduser $USER kvm`
+Build the guest runtime for that WIT world and precompile the component:
 
-## Building
-
-NOTE: Ensure that you use version 1.94 of rust toolchain.
-
-```Console
-rustup install 1.94
-rustup default 1.94
+```console
+WIT_WORLD=/path/to/greeter.wit cargo build -p hyperlight-wasm
+cargo run -p hyperlight-wasm-aot compile --component greeter.wasm greeter.aot
 ```
 
-Now you can build the Rust Wasm library:
+Host (Rust) generates bindings directly from the WIT file, registers the host implementation, loads the component, and calls it:
 
-```Console
+```rust
+mod bindings {
+    hyperlight_component_macro::host_bindgen!(wit: "greeter.wit");
+}
+
+let mut proto = SandboxBuilder::new().build()?;
+let rt = bindings::register_host_functions(&mut proto, state)?;
+
+let sb = proto.load_runtime()?.load_module("greeter.aot")?;
+let mut wrapped = bindings::GreeterWorldSandbox { sb, rt };
+let greeter = bindings::example::greeter::GreeterWorldExports::greeter(&mut wrapped);
+
+let greeting = greeter.greet("World".to_string())?;
+println!("{greeting}"); // "Hello World!"
+```
+
+Guest state persists across calls. Use `snapshot()` and `restore()` on `LoadedWasmSandbox` to save and reset VM memory between calls.
+
+See [docs/component-model.md](./docs/component-model.md) for full Component Model configuration (multi-world packages, macro debugging, and binary-encoded WIT), [RustDev.md](./RustDev.md) for core module usage and the sandbox lifecycle, and [src/hyperlight_wasm/examples](./src/hyperlight_wasm/examples) for runnable examples.
+
+## Other Languages
+
+Preview bindings are available for C and .NET. Both load a guest runtime built for the component's world from a file.
+
+* [src/hyperlight_wasm_capi](./src/hyperlight_wasm_capi): C API with header `include/hyperlight_wasm.h`
+* [dotnet](./dotnet): .NET packages (`Hyperlight.Wasm` and `Hyperlight.Wasm.Build`) with C# bindings generated from WIT
+
+## Getting Started
+
+Skip local setup with a GitHub Codespace:
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/hyperlight-dev/hyperlight-wasm)
+
+### Prerequisites
+
+All platforms require:
+
+* [Rust](https://www.rust-lang.org/tools/install) 1.94 (matches `rust-toolchain.toml`)
+* [just](https://github.com/casey/just) 1.5.0 or later (`cargo install just`). Avoid package managers that install older versions.
+* [Git](https://git-scm.com/)
+
+Install the pinned WebAssembly and Hyperlight CLI tools (`wasm-tools`, `cargo-component`, `wit-bindgen`, and `cargo-hyperlight`) with:
+
+```console
+just ensure-tools
+```
+
+Platform-specific setup:
+
+* Linux (KVM): install `build-essential`, confirm KVM is available (`sudo apt install cpu-checker && kvm-ok`), and add your user to the `kvm` group (`sudo adduser $USER kvm`).
+* Linux (MSHV): requires a kernel with `/dev/mshv` enabled.
+* Windows (WHP): install [PowerShell](https://github.com/PowerShell/PowerShell) and enable Windows Hypervisor Platform:
+  ```powershell
+  Enable-WindowsOptionalFeature -Online -FeatureName HyperVisorPlatform
+  ```
+* macOS (HVF): install Xcode Command Line Tools (`xcode-select --install`) and LLVM (`brew install llvm`).
+
+### Building and Testing
+
+Build the Rust library:
+
+```console
 just build
 ```
 
-And the example wasm modules used by the tests:
-```Console
-just build-wasm-examples
-just build-rust-wasm-examples
+Build the example WebAssembly modules and components used by tests and examples:
+
+```console
+just build-examples
 ```
 
-`just build-wasm-examples` uses wasi-sdk from `WASI_SDK_PATH` or `/opt/wasi-sdk`, and otherwise downloads it into `target`.
+`just build-wasm-examples` uses `wasi-sdk` from `WASI_SDK_PATH` or `/opt/wasi-sdk`, and downloads it into `target` if not found.
 
-Then you can test the Rust Wasm library and run the example:
+Run the test suite and try an example:
 
-```Console
+```console
 just test
 cargo run --example helloworld
 ```
 
-## Component Model support
+## Platform Support
 
-Hyperlight-Wasm has experimental support for running WebAssembly
-Component Model components, rather than core wasm modules.  In this
-mode, set the `WIT_WORLD` environment variable to point to
-a binary encoding of a component type (e.g. the result of running
-`wasm-tools component wit -w -o /path/to/output.wasm
-/path/to/input.wit`), which will ensure that the resultant library
-includes a guest binary that is specialised to load components with
-that type. The guest binary also accepts a `.wit` file or a directory of
-`.wit` files, but `host_bindgen!()` without arguments needs the binary
-encoding. Then, use `hyperlight_component_macro::host_bindgen!()` to
-generate bindings from the same component type in the host.  For a
-complete (albeit small) example of this, see [this
-example](https://aka.ms/hyperlight-wasm-sockets-sample).
+| Host OS | Architecture | Hypervisor |
+| ------- | ------------ | ---------- |
+| Linux   | x86-64       | [KVM], [MSHV] |
+| Linux   | AArch64      | [KVM]      |
+| Windows | x86-64       | [WHP]      |
+| Windows | AArch64      | [WHP]      |
+| macOS   | AArch64      | [HVF]      |
 
-### Selecting a specific world
+[KVM]: https://linux-kvm.org/page/Main_Page
+[MSHV]: https://github.com/rust-vmm/mshv
+[WHP]: https://docs.microsoft.com/en-us/virtualization/api/#windows-hypervisor-platform
+[HVF]: https://developer.apple.com/documentation/hypervisor
 
-If your WIT file contains multiple worlds, you can select which world
-to use by setting the `WIT_WORLD_NAME` environment variable to the name
-of the desired world. If not set, the last world in the file will be used.
+## Repository Structure
 
-For example, given a WIT file with multiple worlds:
+| Directory | Description |
+| --- | --- |
+| [src/hyperlight_wasm](./src/hyperlight_wasm) | Host library for creating and managing Wasm micro VM sandboxes |
+| [src/hyperlight_wasm_runtime](./src/hyperlight_wasm_runtime) | Guest binary embedding Wasmtime inside a Hyperlight micro VM |
+| [src/hyperlight_wasm_aot](./src/hyperlight_wasm_aot) | CLI tool for precompiling Wasm modules and components to `.aot` files |
+| [src/hyperlight_wasm_macro](./src/hyperlight_wasm_macro) | Procedural macros for generating WIT bindings in the guest runtime |
+| [src/hyperlight_wasm_capi](./src/hyperlight_wasm_capi) | C API wrapper around `hyperlight-wasm` |
+| [src/hyperlight_wasm_csharp_bindgen](./src/hyperlight_wasm_csharp_bindgen) | Native library that generates C# host bindings from WIT |
+| [dotnet](./dotnet) | .NET runtime and build packages with C# bindings generated from WIT |
+| [src/examples_common](./src/examples_common) | Shared helpers for host examples |
+| [src/tests](./src/tests) | C and Rust guest Wasm modules and components for tests and examples |
+| [docs](./docs) | Guides for [Component Model configuration](./docs/component-model.md), [observability](./docs/observability.md), and [debugging Wasm modules](./docs/wasm-modules-debugging.md) |
 
-```wit
-package example:worlds;
+## Related Projects
 
-world http-world {
-    export http-interface;
-}
+* [hyperlight](https://github.com/hyperlight-dev/hyperlight): Lightweight VMM for running untrusted code in micro VMs
+* [cargo-hyperlight](https://github.com/hyperlight-dev/cargo-hyperlight): Cargo subcommand for building and scaffolding Hyperlight guests
+* [hyperlight-js](https://github.com/hyperlight-dev/hyperlight-js): Run JavaScript inside Hyperlight micro VMs
+* [hyperlight-sandbox](https://github.com/hyperlight-dev/hyperlight-sandbox): Multi-backend sandboxing framework for running untrusted code with controlled host capabilities, with Python, .NET, and Rust SDKs
+* [hyperlight-unikraft](https://github.com/hyperlight-dev/hyperlight-unikraft): Run Linux applications (Python, Node.js, Go, Rust, C/C++) on Hyperlight micro VMs using Unikraft as the guest kernel
 
-world queue-world {
-    export queue-interface;
-}
-```
+## Contributing
 
-To generate bindings for `http-world` instead of the default `queue-world`:
+See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
-```
-WIT_WORLD=/path/to/output.wasm WIT_WORLD_NAME=http-world cargo build -p hyperlight-wasm
-```
+## Community
 
-### Debugging the macro
+* Meetings: Mondays at 09:00 PST/PDT ([convert to your time](https://dateful.com/convert/pst-pdt-pacific-time?t=09)). Agenda and join info in the [Community Meeting Notes](https://hackmd.io/blCrncfOSEuqSbRVT9KYkg#Agenda). See the calendar at https://zoom-lfx.platform.linuxfoundation.org/meetings/hyperlight?view=month
+* Slack: [#hyperlight](https://cloud-native.slack.com/archives/hyperlight) on CNCF Slack ([join here](https://www.cncf.io/membership-faq/#how-do-i-join-cncfs-slack)).
+* Docs: [RustDev.md](./RustDev.md) and [docs/](./docs)
+* Code of Conduct: [Microsoft Open Source Code of Conduct](./CODE_OF_CONDUCT.md)
 
-You can get more detailed error messages by expanding the Macro locally:
+---
 
-```
-cargo clean -p hyperlight-wasm
-WIT_WORLD=</path/to/output.wasm>  HYPERLIGHT_COMPONENT_MACRO_DEBUG=/tmp/guest.rs cargo build -p hyperlight-wasm
-HYPERLIGHT_COMPONENT_MACRO_DEBUG=/tmp/host.rs cargo build
-```
-
-### Other languages
-
-These are experimental.
-
-* [`src/hyperlight_wasm_capi`](src/hyperlight_wasm_capi) is a C API. Its header is `include/hyperlight_wasm.h`.
-* [`dotnet`](dotnet) has .NET packages with C# bindings generated from WIT.
-
-Both load a guest runtime built for the component's world from a file.
-
-
-## Code of Conduct
-
-This project has adopted the [Microsoft Open Source Code of
-Conduct](https://opensource.microsoft.com/codeofconduct/).
-
-For more information see the [Code of Conduct
-FAQ](https://opensource.microsoft.com/codeofconduct/faq/) or contact
-[opencode@microsoft.com](mailto:opencode@microsoft.com) with any additional questions or comments.
-
-## FOSSA Status
 [![FOSSA License Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fhyperlight-dev%2Fhyperlight-wasm.svg?type=shield&issueType=license)](https://app.fossa.com/projects/git%2Bgithub.com%2Fhyperlight-dev%2Fhyperlight-wasm?ref=badge_shield&issueType=license)
 [![FOSSA Security Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fhyperlight-dev%2Fhyperlight-wasm.svg?type=shield&issueType=security)](https://app.fossa.com/projects/git%2Bgithub.com%2Fhyperlight-dev%2Fhyperlight-wasm?ref=badge_shield&issueType=security)
