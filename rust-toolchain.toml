@@ -1,4 +1,4 @@
 [toolchain]
-channel = "1.94.1"
+channel = "1.99.1"
 components = ["clippy"]
 targets = ["x86_64-unknown-linux-musl", "wasm32-unknown-unknown"]

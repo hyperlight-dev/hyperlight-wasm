@@ -59,6 +59,7 @@ test = true
 [dependencies]
 hyperlight-host.workspace = true
 hyperlight-common.workspace = true
+postcard.workspace = true
 libc = "0.2.186"
 once_cell = "1.21.4"
 tracing = "0.1.44"
@@ -106,7 +107,7 @@ built = { version = "0.8.0", features = ["chrono", "git2"] }
 anyhow = { version = "1.0" }
 goblin = "0.10.5"
 tar = "0.4.46"
-cargo-hyperlight = "0.1.14"
+cargo-hyperlight = "0.1.15"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
@@ -116,7 +117,6 @@ junction = "2"
 [features]
 default = ["function_call_metrics", "kvm", "mshv3", "hvf"]
 function_call_metrics = ["hyperlight-host/function_call_metrics"]
-print_debug = ["hyperlight-host/print_debug"]
 crashdump = ["hyperlight-host/crashdump"]
 gdb = ["hyperlight-host/gdb"]
 kvm = ["hyperlight-host/kvm"]

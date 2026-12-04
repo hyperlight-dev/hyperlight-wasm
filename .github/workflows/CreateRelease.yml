@@ -122,7 +122,7 @@ jobs:
     - name: Hyperlight setup
       uses: hyperlight-dev/ci-setup-workflow@v2.3.1
       with:
-          rust-toolchain: "1.94"
+          rust-toolchain: "1.99.1"
     - name: Set HYPERLIGHTWASM_VERSION
       run: |
         git fetch --tags
@@ -181,7 +181,7 @@ jobs:
             echo "✅ $crate@$version already published, skipping."
           else
             echo "🚀 Publishing $crate@$version"
-            cargo +1.94 publish -p "$crate"
+            cargo +1.99.1 publish -p "$crate"
           fi
         }
 

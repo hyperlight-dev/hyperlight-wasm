@@ -49,9 +49,9 @@ jobs:
 
     - uses: hyperlight-dev/ci-setup-workflow@v2.3.1
       with:
-        rust-toolchain: "1.94"
+        rust-toolchain: "1.99.1"
 
-    - uses: dtolnay/rust-toolchain@1.94
+    - uses: dtolnay/rust-toolchain@1.99.1
       with:
         components: clippy, rustfmt
 

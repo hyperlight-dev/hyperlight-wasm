@@ -45,7 +45,7 @@ jobs:
       - name: Hyperlight setup
         uses: hyperlight-dev/ci-setup-workflow@v2.3.1
         with:
-          rust-toolchain: "1.94"
+          rust-toolchain: "1.99.1"
           additional-toolchain-directory: src/tests/rust_guests
           just-version: 1.59.0
 
@@ -126,7 +126,7 @@ jobs:
       - name: Hyperlight setup
         uses: hyperlight-dev/ci-setup-workflow@v2.3.1
         with:
-          rust-toolchain: "1.94"
+          rust-toolchain: "1.99.1"
           additional-toolchain-directory: src/tests/rust_guests
           just-version: 1.59.0
 

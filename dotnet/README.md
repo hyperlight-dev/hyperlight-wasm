@@ -49,7 +49,7 @@ A component needs a guest runtime built for its WIT world, because the runtime's
 | `0.17.0-preview` | 10 | `0.17.0` |
 | `0.17.1-preview` | 8 | `0.17.0` |
 
-Both steps use `hyperlight-wasm-aot`, which needs rustup and clang. Its runtime build is experimental, and uses Rust 1.94.1 unless `RUSTUP_TOOLCHAIN` is set. For either package version above, install version 0.17.0, not 0.17.1:
+Both steps use `hyperlight-wasm-aot`, which needs rustup and clang. Its runtime build is experimental and uses the runtime's pinned Rust 1.94.1 toolchain. For either package version above, install version 0.17.0, not 0.17.1:
 
 ```sh
 cargo install --locked hyperlight-wasm-aot --version 0.17.0

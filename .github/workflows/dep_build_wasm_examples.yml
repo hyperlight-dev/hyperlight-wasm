@@ -66,7 +66,7 @@ jobs:
           if: steps.modules-cache.outputs.cache-hit != 'true'
           uses: hyperlight-dev/ci-setup-workflow@v2.3.1
           with:
-            rust-toolchain: "1.94"
+            rust-toolchain: "1.99.1"
             additional-toolchain-directory: src/tests/rust_guests
         # The Justfile pins the tool versions. On a key miss, restore-keys restores the
         # previous binaries and ensure-tools reinstalls only the tools whose pin changed.
