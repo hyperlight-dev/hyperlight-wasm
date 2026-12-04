@@ -104,8 +104,8 @@ enum Commands {
 
     /// Experimental: build a guest runtime for a WIT world
     ///
-    /// Needs rustup and clang. Builds with Rust 1.94.1 unless RUSTUP_TOOLCHAIN is
-    /// set. Use a runtime with hosts and precompiled components from this version
+    /// Needs rustup and clang. Builds with the runtime's pinned Rust toolchain.
+    /// Use a runtime with hosts and precompiled components from this version
     /// of hyperlight-wasm.
     ExperimentalBuildRuntime {
         /// The `.wit` file, directory of `.wit` files or wasm-encoded WIT package that defines the world
@@ -140,10 +140,6 @@ enum RuntimeSource {
 include!(concat!(env!("OUT_DIR"), "/runtime_source.rs"));
 
 type BoxError = Box<dyn std::error::Error>;
-
-/// The toolchain that builds the runtime when `RUSTUP_TOOLCHAIN` is unset.
-/// Keep it in sync with rust-toolchain.toml.
-const RUNTIME_TOOLCHAIN: &str = "1.94.1";
 
 /// Returns the runtime's manifest, extracting an embedded source into `target_dir`.
 /// The caller holds the lock on `target_dir`.
@@ -230,9 +226,16 @@ fn build_runtime(
     let target = format!("{}-hyperlight-none", std::env::consts::ARCH);
 
     let mut cmd = cargo_hyperlight::cargo()?;
+    cmd.toolchain_file(
+        manifest
+            .parent()
+            .ok_or("runtime manifest has no directory")?
+            .join("rust-toolchain.toml"),
+    )?;
     // Cargo reads `.cargo/config.toml` from its working directory upward, so
     // run it from the runtime source, not the caller's project.
     cmd.env_clear_cargo()
+        .env_remove("RUSTC_WORKSPACE_WRAPPER")
         .current_dir(
             manifest
                 .parent()
@@ -252,10 +255,6 @@ fn build_runtime(
         Some(world) => cmd.env("WIT_WORLD_NAME", world),
         None => cmd.env_remove("WIT_WORLD_NAME"),
     };
-    // Stable Rust 1.95 and later reject the guest's custom target.
-    if std::env::var_os("RUSTUP_TOOLCHAIN").is_none() {
-        cmd.env("RUSTUP_TOOLCHAIN", RUNTIME_TOOLCHAIN);
-    }
     if wasmtime_version == WasmtimeVersion::Latest {
         cmd.args(["--no-default-features", "--features", "wasmtime_latest"]);
     }

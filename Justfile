@@ -19,7 +19,7 @@ make-vendor-tar:
 wasm-tools-version := "1.235.0"
 cargo-component-version := "0.21.1"
 wit-bindgen-version := "0.58.0"
-cargo-hyperlight-version := "0.1.14"
+cargo-hyperlight-version := "0.1.15"
 
 # Installs a crate unless `<command> --version` already reports the pinned version.
 [private]

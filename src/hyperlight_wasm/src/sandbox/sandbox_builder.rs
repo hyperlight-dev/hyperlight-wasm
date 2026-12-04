@@ -14,6 +14,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+// Keep the staged initialization API while using core's compatibility types.
+#![allow(deprecated)]
+
 use hyperlight_host::func::{HostFunction, ParameterTuple, Registerable, SupportedReturnType};
 use hyperlight_host::sandbox::SandboxConfiguration;
 use hyperlight_host::{
