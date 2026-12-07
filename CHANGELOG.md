@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Prerelease] - Unreleased
 
+### Added
+
+* Support .NET Framework 4.7.2 on Windows x64 in `Hyperlight.Wasm`. Build applications with the .NET 8 SDK or later, C# 12, and `PlatformTarget=x64`.
+
 ### Changed
 
 * Update Hyperlight dependencies to the `release/v0.20.0` branch. (#589)

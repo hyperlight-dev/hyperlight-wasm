@@ -73,6 +73,16 @@ public sealed class ComponentTests
     }
 
     [Fact]
+    public void RejectsNegativeParameterCount()
+    {
+        using var sandbox = new WasmSandbox(Runtime, Options());
+        var error = Assert.Throws<ArgumentOutOfRangeException>(
+            () => sandbox.Register("negative", -1, _ => []));
+        Assert.Equal("parameterCount", error.ParamName);
+        Assert.Equal(-1, error.ActualValue);
+    }
+
+    [Fact]
     public void HostExceptionsBecomeInnerExceptions()
     {
         var failure = new InvalidDataException("host failure");

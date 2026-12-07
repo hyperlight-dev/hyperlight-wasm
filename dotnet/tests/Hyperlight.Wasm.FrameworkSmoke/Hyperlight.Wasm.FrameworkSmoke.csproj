@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net8.0;net472</TargetFrameworks>
+    <PlatformTarget>x64</PlatformTarget>
+    <IsPackable>false</IsPackable>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <HyperlightSmokeAssetsDir Condition="'$(HyperlightSmokeAssetsDir)' == ''">$(MSBuildThisFileDirectory)../Hyperlight.Wasm.Tests/bin/$(Configuration)/net8.0/</HyperlightSmokeAssetsDir>
+    <HyperlightBindgenTaskAssembly>$(MSBuildThisFileDirectory)../../src/Hyperlight.Wasm.Build/bin/$(Configuration)/net8.0/Hyperlight.Wasm.Build.dll</HyperlightBindgenTaskAssembly>
+    <HyperlightBindgenLibrary>$(HyperlightNativeDir)$(HyperlightNativePrefix)hyperlight_wasm_csharp_bindgen$(HyperlightNativeSuffix)</HyperlightBindgenLibrary>
+    <RootNamespace>Hyperlight.Wasm.FrameworkSmoke</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hyperlight.Wasm/Hyperlight.Wasm.csproj" />
+    <ProjectReference Include="../../src/Hyperlight.Wasm.Build/Hyperlight.Wasm.Build.csproj"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true"
+                      SetTargetFramework="TargetFramework=net8.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <HyperlightWit Include="../../../src/tests/rust_guests/component_sample/wit/" World="example" Namespace="Hyperlight.Wasm.FrameworkSmoke.Sample" />
+    <None Include="$([System.IO.Path]::Combine('$(HyperlightSmokeAssetsDir)', 'component-sample-runtime'))" Link="component-sample-runtime" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$([System.IO.Path]::Combine('$(HyperlightSmokeAssetsDir)', 'component_sample.aot'))" Link="component_sample.aot" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="../../src/Hyperlight.Wasm.Build/build/Hyperlight.Wasm.Build.targets" />
+</Project>

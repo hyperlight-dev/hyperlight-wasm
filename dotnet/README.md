@@ -8,7 +8,41 @@ Run WebAssembly components in Hyperlight micro VMs from .NET, with typed binding
 * `Hyperlight.Wasm` is the runtime library. It wraps the native `hyperlight-wasm-capi` library.
 * `Hyperlight.Wasm.Build` generates C# from WIT at build time, which needs no Rust toolchain. It can also build the guest runtime and components. Visual Studio builds need Visual Studio 2026 or later.
 
-Both target .NET 8 or later. Building bindings needs the .NET 8 SDK or later and C# 12 or later. The published packages hold native libraries for linux-x64, win-x64 and osx-arm64. Release versions end in `-preview`. Development builds of `main` are attached to the `dev-latest` GitHub release. To use one, download both `.nupkg` files into a directory and add it as a package source with `dotnet nuget add source <directory>`.
+The runtime targets .NET 8 or later and .NET Framework 4.7.2. The build task needs the .NET 8 SDK or later and C# 12 or later. The published packages hold native libraries for linux-x64, win-x64 and osx-arm64. Release versions end in `-preview`. Development builds of `main` are attached to the `dev-latest` GitHub release. To use one, download both `.nupkg` files into a directory and add it as a package source with `dotnet nuget add source <directory>`.
+
+### .NET Framework
+
+Framework applications need Windows x64. Use an SDK-style project with these properties:
+
+```xml
+<PropertyGroup>
+  <TargetFramework>net472</TargetFramework>
+  <PlatformTarget>x64</PlatformTarget>
+  <LangVersion>12.0</LangVersion>
+</PropertyGroup>
+```
+
+Use the development package pair for Framework support.
+The package copies its Windows native library beside the application.
+The build task runs on .NET 8 or later, including when targeting Framework.
+
+The `net472` assembly defines compiler support types for records, `init`, and `required`:
+
+* `System.Runtime.CompilerServices.IsExternalInit`
+* `System.Runtime.CompilerServices.RequiredMemberAttribute`
+* `System.Runtime.CompilerServices.CompilerFeatureRequiredAttribute`
+* `System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute`
+
+Public markers embedded in another library can conflict with these definitions.
+Keep local internal markers for compiler lookup, or reference the conflicting library through a non-global alias and `extern alias`.
+Remove redundant public marker packages.
+
+Framework host callbacks must not abort their executing thread.
+In ASP.NET callbacks, use `CompleteRequest` and return normally.
+`Response.End` can abort the thread.
+
+Windows 11 and Windows Server 2025 include newer Framework runtimes.
+Framework applications target the 4.7.2 reference assemblies and run on the installed Framework runtime.
 
 ## Usage
 
@@ -102,5 +136,8 @@ Hyperlight runs a helper process, `hyperlight_surrogate_<hash>.exe`, for each sa
 just dotnet-test         # builds the native libraries and test component, then runs the tests
 just dotnet-pack         # packs both packages for this machine's runtime identifier into dotnet/artifacts
 ```
+
+On Windows x64, `just dotnet-test` also runs the Framework smoke consumer.
+It covers generated bindings, host callbacks after garbage collection, exceptions, snapshots, cancellation, and disposal.
 
 `HyperlightNativeDir` overrides where the projects find the native libraries.
