@@ -284,7 +284,7 @@
             src = fetchurl {
               url = "https://static.crates.io/crates/cargo-hyperlight/cargo-hyperlight-${version}.crate";
               name = "cargo-hyperlight-${version}.tar.gz";
-              hash = "cca0d3b8a8a79c7d55aecb3f68afe40675e70871ec7056f30fecee82cff1b877";
+              sha256 = "cca0d3b8a8a79c7d55aecb3f68afe40675e70871ec7056f30fecee82cff1b877";
             };
           in buildRustPackageClang {
             pname = "cargo-hyperlight";
