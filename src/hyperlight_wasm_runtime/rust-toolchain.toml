@@ -1,0 +1,4 @@
+[toolchain]
+# Stable Rust 1.95+ rejects the runtime's custom guest target.
+channel = "1.94.1"
+components = ["clippy", "rust-src"]

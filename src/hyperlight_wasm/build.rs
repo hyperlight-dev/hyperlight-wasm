@@ -129,6 +129,8 @@ fn build_wasm_runtime() -> PathBuf {
     }
 
     println!("cargo::rerun-if-changed={}", runtime_dir.display());
+    let toolchain_file = runtime_dir.join("rust-toolchain.toml");
+    println!("cargo::rerun-if-changed={}", toolchain_file.display());
     println!("cargo::rerun-if-env-changed=WIT_WORLD");
     println!("cargo::rerun-if-env-changed=WIT_WORLD_NAME");
     if let Some(path) = env::var_os("WIT_WORLD") {
@@ -141,6 +143,9 @@ fn build_wasm_runtime() -> PathBuf {
     let cargo_profile = if profile == "debug" { "dev" } else { "release" };
 
     let mut cargo_cmd = cargo_hyperlight::cargo().unwrap();
+    cargo_cmd
+        .toolchain_file(&toolchain_file)
+        .expect("could not select guest runtime toolchain");
     let mut cmd = cargo_cmd
         .arg("build")
         .arg("--profile")
@@ -151,7 +156,9 @@ fn build_wasm_runtime() -> PathBuf {
         .arg("--manifest-path")
         .arg(&manifest_path)
         .arg("--locked")
-        .env_clear_cargo();
+        .env_clear_cargo()
+        // The host's clippy driver cannot compile with the guest's rustc.
+        .env_remove("RUSTC_WORKSPACE_WRAPPER");
 
     // LTS is the runtime default; wasmtime_latest opts into the latest version.
     if std::env::var("CARGO_FEATURE_WASMTIME_LATEST").is_ok() {

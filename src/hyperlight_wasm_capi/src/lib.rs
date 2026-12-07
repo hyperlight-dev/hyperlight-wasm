@@ -118,6 +118,8 @@ impl hlw_config {
     }
 }
 
+// The opaque sandbox handle already owns this state in a Box.
+#[allow(clippy::large_enum_variant)]
 enum State {
     Proto(ProtoWasmSandbox),
     Loaded(LoadedWasmSandbox),
