@@ -5,6 +5,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Prerelease] - Unreleased
 
+### Changed
+
+* Update Hyperlight dependencies to the `release/v0.20.0` branch. (#589)
+* Raise the host minimum Rust version to 1.95. Use Rust 1.95 or later for host builds; repository builds use 1.99.1. (#589)
+* Map WIT `char` to `Hyperlight.Component.UnicodeScalar` instead of `System.Text.Rune` in C# bindings. Regenerate bindings and update callers to use `UnicodeScalar`; use its constructor and `Value` property to convert code points. (#589)
+* Build the guest runtime with its own `rust-toolchain.toml`, pinned to Rust 1.94.1. Install it with `rustup toolchain install 1.94.1 --component rust-src,clippy`. Host `RUSTUP_TOOLCHAIN` settings no longer override the guest compiler, including for `hyperlight-wasm-aot experimental-build-runtime`; change the runtime source's pin for a custom compiler. Stable Rust 1.95+ cannot build the current custom guest target. (#589)
+
+### Removed
+
+* Remove the `print_debug` Cargo feature. Remove it from dependency feature lists and build commands. For code that used core's `hyperlight_host::debug!`, use `tracing::debug!` instead. (#589)
+
 ## [NuGet 0.17.1-preview] - Unreleased
 
 This is a .NET-only patch. The native libraries, guest runtime and `hyperlight-wasm-aot` remain at hyperlight-wasm 0.17.0; no Cargo crates are republished.
