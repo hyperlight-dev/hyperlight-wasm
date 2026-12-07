@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFrameworks>net8.0;net472</TargetFrameworks>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Description>Experimental. Runs WebAssembly components in Hyperlight micro VMs. Use with Hyperlight.Wasm.Build to generate typed bindings from WIT.</Description>
@@ -10,8 +10,17 @@
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="System.Memory" Version="4.6.3" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != 'net472'">
+    <Compile Remove="Component/FrameworkCompilerServices.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Hyperlight.Wasm.Tests" />
+    <None Include="buildTransitive/**" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>
 
   <!-- The native library is copied next to referencing apps and packed for the build machine's runtime identifier.
@@ -22,9 +31,10 @@
   <ItemGroup Condition="'$(HyperlightNativeRuntimesDir)' == ''">
     <None Include="$(HyperlightCapiLibrary)"
           Link="$(HyperlightNativePrefix)hyperlight_wasm_capi$(HyperlightNativeSuffix)"
-          CopyToOutputDirectory="PreserveNewest"
           Pack="true"
-          PackagePath="runtimes/$(HyperlightNativeRid)/native/" />
+          PackagePath="runtimes/$(HyperlightNativeRid)/native/">
+      <CopyToOutputDirectory Condition="'$(TargetFramework)' != 'net472' or $([MSBuild]::IsOSPlatform('Windows'))">PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
   <ItemGroup Condition="'$(HyperlightNativeRuntimesDir)' != ''">
     <None Include="$(HyperlightNativeRuntimesDir)linux-x64/native/libhyperlight_wasm_capi.so" Pack="true" PackagePath="runtimes/linux-x64/native/" Visible="false" />

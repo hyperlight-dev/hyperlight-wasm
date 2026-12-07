@@ -203,9 +203,14 @@ dotnet-tests := "dotnet/tests/Hyperlight.Wasm.Tests"
 # A hung test fails after 5 minutes and is named in the output.
 [private]
 [linux]
+dotnet-run-tests target *args:
+    dotnet test {{ dotnet-tests }} -c {{ if target == "debug" {"Debug"} else {"Release"} }} --blame-hang-timeout 5m --blame-hang-dump-type none {{ args }}
+
+[private]
 [windows]
 dotnet-run-tests target *args:
     dotnet test {{ dotnet-tests }} -c {{ if target == "debug" {"Debug"} else {"Release"} }} --blame-hang-timeout 5m --blame-hang-dump-type none {{ args }}
+    if ('{{ arch }}' -eq 'x86_64') { dotnet run --project dotnet/tests/Hyperlight.Wasm.FrameworkSmoke --framework net472 -c {{ if target == "debug" {"Debug"} else {"Release"} }} }
 
 # `dotnet test` runs tests inside the dotnet host, which lacks the hypervisor entitlement.
 # The test project is an executable, so sign it with the entitlement and run it.

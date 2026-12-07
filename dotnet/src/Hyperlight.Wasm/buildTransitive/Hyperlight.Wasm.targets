@@ -1,0 +1,14 @@
+<Project>
+  <ItemGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETFramework'">
+    <None Include="$(MSBuildThisFileDirectory)../runtimes/win-x64/native/hyperlight_wasm_capi.dll"
+          Link="hyperlight_wasm_capi.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+  <Target Name="CheckHyperlightFrameworkPlatform" BeforeTargets="CoreCompile"
+          Condition="'$(TargetFrameworkIdentifier)' == '.NETFramework' and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe')">
+    <Error Condition="'$(PlatformTarget)' != 'x64'"
+           Text="Hyperlight.Wasm requires PlatformTarget=x64 for .NET Framework." />
+  </Target>
+</Project>
