@@ -586,7 +586,7 @@ fn get_aot_target(bytes: &[u8]) -> Result<SupportedTarget, String> {
             }
             Architecture::Riscv64 => {
                 let e_flags = match elf.flags() {
-                    FileFlags::Elf { e_flags, .. } => e_flags,
+                    FileFlags::Elf { e_flags, .. } => e_flags.0,
                     _ => return Err("Unsupported file format in AOT compiled file".to_string()),
                 };
 
