@@ -35,5 +35,6 @@ tar = "0.4.46"
 gdb = ["wasmtime/debug-builtins", "wasmtime_lts/debug-builtins"]
 
 [dev-dependencies]
+cargo_metadata = "0.23"
 tempfile = "3"
 wat = "1"

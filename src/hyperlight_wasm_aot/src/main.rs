@@ -479,61 +479,71 @@ fn main() {
             let version_number = wasmtime_version.dependency_version();
 
             let bytes = std::fs::read(&file).unwrap();
-            let target = match get_aot_target(&bytes) {
-                Ok(target) => target,
-                Err(e) => {
-                    eprintln!(
-                        "Error - {} is not a valid precompiled Wasmtime module: {}",
-                        file, e
-                    );
-                    std::process::exit(1)
+            let precompiled = match wasmtime_version {
+                WasmtimeVersion::Lts => {
+                    wasmtime_lts::Engine::detect_precompiled(&bytes).map(WasmtimeVersioned::Lts)
+                }
+                WasmtimeVersion::Latest => {
+                    wasmtime::Engine::detect_precompiled(&bytes).map(WasmtimeVersioned::Latest)
                 }
             };
-            let config = get_config(wasmtime_version, debug, false, &target);
-            let engine = wvwv!(config, w::Engine::new(&config).unwrap());
-            wvwv!(
-                engine,
-                match w::Engine::detect_precompiled(&bytes) {
-                    Some(pre_compiled) => {
-                        match pre_compiled {
-                            w::Precompiled::Module => {
-                                println!("The file is a valid AOT compiled Wasmtime module");
-                                // It doesnt seem like the functions or data needed to extract the version of wasmtime used to compile the module are exposed in the wasmtime crate
-                                // so we will try and load it and then catch the error and parse the version from the error message :-(
-                                match unsafe { w::Module::deserialize(&engine, bytes) } {
-                                    Ok(_) => println!(
-                                        "File {} was AOT compiled to '{}' with wasmtime version compatible with: {}",
-                                        file, target, version_number
-                                    ),
-                                    Err(e) => {
-                                        let error_message = e.to_string();
-                                        if !error_message.starts_with(
-                                        "Module was compiled with incompatible Wasmtime version",
-                                    ) {
-                                        eprintln!("{}", error_message);
-                                        return;
-                                    }
-                                        let version = error_message.trim_start_matches("Module was compiled with incompatible Wasmtime version ").trim();
-                                        println!(
-                                            "File {} was AOT compiled to '{}' with wasmtime version: {}",
-                                            file, target, version
-                                        );
-                                    }
-                                };
-                            }
-                            w::Precompiled::Component => {
-                                println!("The file is an AOT compiled Wasmtime component")
+            match precompiled {
+                Some(WasmtimeVersioned::Lts(wasmtime_lts::Precompiled::Component))
+                | Some(WasmtimeVersioned::Latest(wasmtime::Precompiled::Component)) => {
+                    println!("The file is an AOT compiled Wasmtime component");
+                }
+                Some(WasmtimeVersioned::Lts(wasmtime_lts::Precompiled::Module))
+                | Some(WasmtimeVersioned::Latest(wasmtime::Precompiled::Module)) => {
+                    let target = match get_aot_target(&bytes) {
+                        Ok(target) => target,
+                        Err(e) => {
+                            eprintln!(
+                                "Error - {} is not a valid precompiled Wasmtime module: {}",
+                                file, e
+                            );
+                            std::process::exit(1)
+                        }
+                    };
+                    let config = get_config(wasmtime_version, debug, false, &target);
+                    let engine = wvwv!(config, w::Engine::new(&config).unwrap());
+                    println!("The file is a valid AOT compiled Wasmtime module");
+                    // Wasmtime exposes version mismatches through deserialization errors.
+                    wvwv!(
+                        engine,
+                        match unsafe { w::Module::deserialize(&engine, bytes) } {
+                            Ok(_) => println!(
+                                "File {} was AOT compiled to '{}' with wasmtime version compatible with: {}",
+                                file, target, version_number
+                            ),
+                            Err(e) => {
+                                let error_message = e.to_string();
+                                if !error_message.starts_with(
+                                    "Module was compiled with incompatible Wasmtime version",
+                                ) {
+                                    eprintln!("{}", error_message);
+                                    return;
+                                }
+                                let version = error_message
+                                    .trim_start_matches(
+                                        "Module was compiled with incompatible Wasmtime version ",
+                                    )
+                                    .trim();
+                                println!(
+                                    "File {} was AOT compiled to '{}' with wasmtime version: {}",
+                                    file, target, version
+                                );
                             }
                         }
-                    }
-                    None => {
-                        eprintln!(
-                            "Error - {} is not a valid AOT compiled Wasmtime module or component",
-                            file
-                        );
-                    }
+                    );
                 }
-            );
+                None => {
+                    eprintln!(
+                        "Error - {} is not a valid AOT compiled Wasmtime module or component",
+                        file
+                    );
+                    std::process::exit(1);
+                }
+            }
         }
         Commands::ExperimentalBuildRuntime {
             wit,
