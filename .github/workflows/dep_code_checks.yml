@@ -49,6 +49,9 @@ jobs:
           additional-toolchain-directory: src/tests/rust_guests
           just-version: 1.59.0
 
+      - name: Install guest toolchains
+        run: just ensure-guest-toolchains
+
       # Priming builds cold, so the entry holds only what this commit needs.
       - name: Rust cache
         id: rust-cache
@@ -72,7 +75,7 @@ jobs:
           path: |
             target/sysroot
             target/hyperlight-wasm-runtime/sysroot
-          key: sysroot-code-checks-linux-${{ hashFiles('rust-toolchain.toml') }}
+          key: sysroot-code-checks-linux-${{ hashFiles('rust-toolchain.toml', 'src/hyperlight_wasm_runtime/rust-toolchain.toml', 'src/hyperlight_wasm_runtime/latest/rust-toolchain.toml', 'Cargo.lock') }}
 
       - name: Check whether the caches are up to date
         id: prime
@@ -130,6 +133,9 @@ jobs:
           additional-toolchain-directory: src/tests/rust_guests
           just-version: 1.59.0
 
+      - name: Install guest toolchains
+        run: just ensure-guest-toolchains
+
       # Priming builds cold, so the entry holds only what this commit needs.
       - name: Rust cache
         id: rust-cache
@@ -153,7 +159,7 @@ jobs:
           path: |
             target/sysroot
             target/hyperlight-wasm-runtime/sysroot
-          key: sysroot-code-checks-windows-${{ hashFiles('rust-toolchain.toml') }}
+          key: sysroot-code-checks-windows-${{ hashFiles('rust-toolchain.toml', 'src/hyperlight_wasm_runtime/rust-toolchain.toml', 'src/hyperlight_wasm_runtime/latest/rust-toolchain.toml', 'Cargo.lock') }}
 
       - name: Check whether the caches are up to date
         id: prime

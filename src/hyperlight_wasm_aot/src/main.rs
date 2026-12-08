@@ -227,7 +227,7 @@ enum Commands {
 
     /// Experimental: build a guest runtime for a WIT world
     ///
-    /// Needs rustup and clang. Builds with the runtime's pinned Rust toolchain.
+    /// Needs rustup and clang. Uses pinned stable Rust for LTS and nightly for latest.
     /// Use a runtime with hosts and precompiled components from this version
     /// of hyperlight-wasm.
     ExperimentalBuildRuntime {
@@ -346,14 +346,15 @@ fn build_runtime(
     // lock until this build's binary is copied.
     let _lock = lock_target_dir(target_dir)?;
     let manifest = runtime_manifest(target_dir)?;
-    let target = format!("{}-hyperlight-none", std::env::consts::ARCH);
-
     let mut cmd = cargo_hyperlight::cargo()?;
     cmd.toolchain_file(
         manifest
             .parent()
             .ok_or("runtime manifest has no directory")?
-            .join("rust-toolchain.toml"),
+            .join(match wasmtime_version {
+                WasmtimeVersion::Lts => "rust-toolchain.toml",
+                WasmtimeVersion::Latest => "latest/rust-toolchain.toml",
+            }),
     )?;
     // Cargo reads `.cargo/config.toml` from its working directory upward, so
     // run it from the runtime source, not the caller's project.
@@ -366,8 +367,6 @@ fn build_runtime(
         )
         .arg("build")
         .arg("--release")
-        .arg("--target")
-        .arg(&target)
         .arg("--target-dir")
         .arg(target_dir)
         .arg("--manifest-path")
@@ -382,6 +381,7 @@ fn build_runtime(
         cmd.args(["--no-default-features", "--features", "wasmtime_latest"]);
     }
     // `{:#}` keeps the causes, such as why sysroot preparation failed.
+    let target = cmd.build_args().target;
     cmd.status().map_err(|e| format!("{e:#}"))?;
 
     let built = target_dir

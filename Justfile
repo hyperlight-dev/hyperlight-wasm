@@ -18,7 +18,9 @@ make-vendor-tar:
 
 wasm-tools-version := "1.235.0"
 wit-bindgen-version := "0.58.0"
-cargo-hyperlight-version := "0.1.15"
+cargo-hyperlight-rev := "e4a9b347b056bc8e8132652a0eff8ddea6ccba09"
+cargo-hyperlight-commit := replace_regex(cargo-hyperlight-rev, "^(.{7}).*$", "$1")
+cargo-hyperlight-install := "cargo install --locked --force --git https://github.com/hyperlight-dev/cargo-hyperlight --rev " + cargo-hyperlight-rev + " cargo-hyperlight"
 
 # Installs a crate unless `<command> --version` already reports the pinned version.
 [private]
@@ -27,7 +29,16 @@ ensure-tool crate version command:
 
 ensure-tools: (ensure-tool "wasm-tools" wasm-tools-version "wasm-tools") (ensure-tool "wit-bindgen-cli" wit-bindgen-version "wit-bindgen") ensure-cargo-hyperlight
 
-ensure-cargo-hyperlight: (ensure-tool "cargo-hyperlight" cargo-hyperlight-version "cargo hyperlight")
+# Install the same cargo-hyperlight revision as the Rust build dependencies.
+ensure-cargo-hyperlight:
+    {{ if os() == "windows" { "if (-not ($(try { cargo hyperlight --version 2>$null } catch {}) -like '*(" + cargo-hyperlight-commit + " *')) { " + cargo-hyperlight-install + " }" } else { "cargo hyperlight --version 2>/dev/null | grep -qF '(" + cargo-hyperlight-commit + " ' || " + cargo-hyperlight-install } }}
+
+# Install a guest compiler and components from its toolchain directory.
+ensure-guest-toolchain directory=".":
+    cd src/hyperlight_wasm_runtime/{{ directory }} && rustup toolchain install --no-self-update
+
+# Install both guest compilers for checks that build LTS and latest.
+ensure-guest-toolchains: ensure-guest-toolchain (ensure-guest-toolchain "latest")
 
 build-all target=default-target features="": (build target features) (build-examples target features) 
 
@@ -66,7 +77,7 @@ build-pulley-rust-component-examples target=default-target features="": (compile
     cd ./src/tests/rust_guests/component_sample && cargo build --profile={{ if target == "debug" {"dev"} else { target } }}
     cargo run -p hyperlight-wasm-aot compile --pulley {{ if features =~ "gdb" {"--debug"} else {""} }} {{ if features =~ "wasmtime_latest" {"--wasmtime-version latest"} else {""} }} --component ./src/tests/rust_guests/component_sample/target/wasm32-unknown-unknown/{{ target }}/component_sample.wasm ./build/{{ target }}/component_sample.aot
 
-check target=default-target:
+check target=default-target: ensure-cargo-hyperlight ensure-guest-toolchain
     cargo check --profile={{ if target == "debug" {"dev"} else { target } }}
     cd src/tests/rust_guests/rust_wasm_samples  && cargo check --profile={{ if target == "debug" {"dev"} else { target } }}
     cd src/tests/rust_guests/component_sample  && cargo check --profile={{ if target == "debug" {"dev"} else { target } }}
@@ -101,13 +112,13 @@ arch := env("JUST_OVERRIDE_ARCH", arch())
 clippy-excluded-features := if arch == "x86_64" { "" } else { "gdb,trace_guest,crashdump" }
 clippy-runtime-features := if arch == "x86_64" { ",gdb,trace_guest" } else { "" }
 
-clippy target=default-target: ensure-cargo-hyperlight
+clippy target=default-target: ensure-cargo-hyperlight ensure-guest-toolchains
     cargo clippy --workspace --exclude hyperlight-wasm-runtime --exclude hyperlight-wasm-macro --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --features "$(cargo metadata --format-version 1 --no-deps | jq -r '[.packages[]|.name as$pkg|.features|keys[]|select(.!="default" and (IN($ARGS.positional[0]//" "|split(",")[])|not))|$pkg+"/"+.]|join(",")' --args {{clippy-excluded-features}})" -- -D warnings
     cd src/tests/rust_guests/rust_wasm_samples &&  cargo clippy --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --all-features -- -D warnings
     cd src/tests/rust_guests/component_sample &&  cargo clippy --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --all-features -- -D warnings
     cd src/tests/rust_guests/greeter_sample &&  cargo clippy --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --all-features -- -D warnings
     # hyperlight_wasm_runtime has mutually exclusive wasmtime features, so we run clippy for each separately with all other features
-    cd src/hyperlight_wasm_runtime && cargo hyperlight clippy --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --no-default-features --features wasmtime_latest{{clippy-runtime-features}},pulley -- -D warnings
+    cd src/hyperlight_wasm_runtime/latest && cargo hyperlight clippy --manifest-path ../Cargo.toml --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --no-default-features --features wasmtime_latest{{clippy-runtime-features}},pulley -- -D warnings
     cd src/hyperlight_wasm_runtime && cargo hyperlight clippy --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --no-default-features --features wasmtime_lts{{clippy-runtime-features}} -- -D warnings
     cd src/hyperlight_wasm_macro && cargo clippy --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --all-features -- -D warnings
 
