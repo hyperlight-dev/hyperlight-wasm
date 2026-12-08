@@ -99,7 +99,7 @@ Skip local setup with a GitHub Codespace:
 
 All platforms require:
 
-* [Rust](https://www.rust-lang.org/tools/install) 1.99.1 for the host and nightly-2026-12-08 for the guest runtime. The build selects the guest toolchain with rustup.
+* [Rust](https://www.rust-lang.org/tools/install) 1.99.1 for the host, 1.94.1 for the LTS guest runtime, and nightly-2026-12-08 for the latest Wasmtime guest runtime. The build selects the guest toolchain with rustup.
 * [just](https://github.com/casey/just) 1.5.0 or later (`cargo install just`). Avoid package managers that install older versions.
 * [Git](https://git-scm.com/)
 

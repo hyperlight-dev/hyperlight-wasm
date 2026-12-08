@@ -129,7 +129,12 @@ fn build_wasm_runtime() -> PathBuf {
     }
 
     println!("cargo::rerun-if-changed={}", runtime_dir.display());
-    let toolchain_file = runtime_dir.join("rust-toolchain.toml");
+    let wasmtime_latest = env::var_os("CARGO_FEATURE_WASMTIME_LATEST").is_some();
+    let toolchain_file = runtime_dir.join(if wasmtime_latest {
+        "latest/rust-toolchain.toml"
+    } else {
+        "rust-toolchain.toml"
+    });
     println!("cargo::rerun-if-changed={}", toolchain_file.display());
     println!("cargo::rerun-if-env-changed=WIT_WORLD");
     println!("cargo::rerun-if-env-changed=WIT_WORLD_NAME");
@@ -161,7 +166,7 @@ fn build_wasm_runtime() -> PathBuf {
         .env_remove("RUSTC_WORKSPACE_WRAPPER");
 
     // LTS is the runtime default; wasmtime_latest opts into the latest version.
-    if std::env::var("CARGO_FEATURE_WASMTIME_LATEST").is_ok() {
+    if wasmtime_latest {
         cmd = cmd
             .arg("--no-default-features")
             .arg("--features")

@@ -131,8 +131,8 @@ jobs:
           "$llvm_bin/clang" --version
           echo "$llvm_bin" >> "$GITHUB_PATH"
 
-      - name: Install guest toolchain
-        run: just ensure-guest-toolchain
+      - name: Install guest toolchains
+        run: just ensure-guest-toolchains
 
       # PrimeCaches writes these entries. Keep the steps before them in sync
       # with its host job, because the key hashes toolchains and build env vars.
@@ -150,7 +150,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: target/hyperlight-wasm-runtime/sysroot
-          key: sysroot-${{ matrix.arch }}-${{ runner.os }}-${{ matrix.hypervisor }}-${{ hashFiles('rust-toolchain.toml', 'src/hyperlight_wasm_runtime/rust-toolchain.toml', 'Cargo.lock') }}
+          key: sysroot-${{ matrix.arch }}-${{ runner.os }}-${{ matrix.hypervisor }}-${{ hashFiles('rust-toolchain.toml', 'src/hyperlight_wasm_runtime/rust-toolchain.toml', 'src/hyperlight_wasm_runtime/latest/rust-toolchain.toml', 'Cargo.lock') }}
 
       # rust-cache deletes the Windows surrogate that hyperlight-host builds
       # outside OUT_DIR, but keeps its build script state. Remove once
@@ -249,8 +249,8 @@ jobs:
           name: guest-modules-X64-${{ matrix.wasmtime }}
           path: .
 
-      - name: Install guest toolchain
-        run: just ensure-guest-toolchain
+      - name: Install guest toolchains
+        run: just ensure-guest-toolchains
 
       # Restores the entry PrimeCaches writes for the Windows release build jobs.
       - name: Rust cache
@@ -266,7 +266,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: target/hyperlight-wasm-runtime/sysroot
-          key: sysroot-X64-${{ runner.os }}-hyperv-${{ hashFiles('rust-toolchain.toml', 'src/hyperlight_wasm_runtime/rust-toolchain.toml', 'Cargo.lock') }}
+          key: sysroot-X64-${{ runner.os }}-hyperv-${{ hashFiles('rust-toolchain.toml', 'src/hyperlight_wasm_runtime/rust-toolchain.toml', 'src/hyperlight_wasm_runtime/latest/rust-toolchain.toml', 'Cargo.lock') }}
 
       # rust-cache deletes the Windows surrogate that hyperlight-host builds
       # outside OUT_DIR, but keeps its build script state. Remove once
