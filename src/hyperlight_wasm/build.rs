@@ -181,13 +181,10 @@ fn build_wasm_runtime() -> PathBuf {
         cmd = cmd.arg("--features").arg("trace_guest");
     }
 
+    let target_arch = cmd.build_args().target;
     cmd.status()
         .unwrap_or_else(|e| panic!("could not run cargo build hyperlight-wasm-runtime: {e:?}"));
 
-    let target_arch = format!(
-        "{}-hyperlight-none",
-        std::env::var("CARGO_CFG_TARGET_ARCH").unwrap()
-    );
     let resource = target_dir
         .join(target_arch)
         .join(profile)

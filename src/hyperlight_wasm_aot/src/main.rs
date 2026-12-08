@@ -346,8 +346,6 @@ fn build_runtime(
     // lock until this build's binary is copied.
     let _lock = lock_target_dir(target_dir)?;
     let manifest = runtime_manifest(target_dir)?;
-    let target = format!("{}-hyperlight-none", std::env::consts::ARCH);
-
     let mut cmd = cargo_hyperlight::cargo()?;
     cmd.toolchain_file(
         manifest
@@ -366,8 +364,6 @@ fn build_runtime(
         )
         .arg("build")
         .arg("--release")
-        .arg("--target")
-        .arg(&target)
         .arg("--target-dir")
         .arg(target_dir)
         .arg("--manifest-path")
@@ -382,6 +378,7 @@ fn build_runtime(
         cmd.args(["--no-default-features", "--features", "wasmtime_latest"]);
     }
     // `{:#}` keeps the causes, such as why sysroot preparation failed.
+    let target = cmd.build_args().target;
     cmd.status().map_err(|e| format!("{e:#}"))?;
 
     let built = target_dir

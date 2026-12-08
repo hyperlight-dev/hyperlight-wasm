@@ -114,6 +114,9 @@ jobs:
           "LIBCLANG_PATH=$llvmPath" >> $env:GITHUB_ENV
           $llvmPath >> $env:GITHUB_PATH
 
+      - name: Install guest toolchain
+        run: just ensure-guest-toolchain
+
       # Keep the steps before this one in sync with the build job in
       # dep_rust.yml. The key hashes the installed toolchains and the Rust and
       # C build env vars.
@@ -130,7 +133,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: target/hyperlight-wasm-runtime/sysroot
-          key: sysroot-${{ matrix.arch }}-${{ runner.os }}-${{ matrix.hypervisor }}-${{ hashFiles('rust-toolchain.toml') }}
+          key: sysroot-${{ matrix.arch }}-${{ runner.os }}-${{ matrix.hypervisor }}-${{ hashFiles('rust-toolchain.toml', 'src/hyperlight_wasm_runtime/rust-toolchain.toml', 'Cargo.lock') }}
 
       - name: Check whether the caches are up to date
         id: prime
