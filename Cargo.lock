@@ -2075,7 +2075,6 @@ dependencies = [
  "clap",
  "hyperlight-wasm-runtime",
  "object 0.39.1",
- "rustc_version",
  "tar",
  "tempfile",
  "wasmtime 36.0.24",
