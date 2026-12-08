@@ -41,6 +41,20 @@ jobs:
             return all_file_count === docs_file_count;
           result-encoding: string
 
+  aot-tests:
+    name: AOT CLI tests
+    needs: docs-pr
+    if: ${{ needs.docs-pr.outputs.docs-only == 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Hyperlight setup
+        uses: hyperlight-dev/ci-setup-workflow@v2.3.1
+        with:
+          just-version: 1.59.0
+      - name: AOT CLI tests
+        run: just test-aot
+
   spelling:
     name: spell check with typos
     runs-on: ubuntu-latest
@@ -84,6 +98,7 @@ jobs:
       - code-checks
       - spelling
       - build-wasm-examples
+      - aot-tests
     if: always()
     runs-on: ubuntu-latest
     steps:

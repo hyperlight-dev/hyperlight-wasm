@@ -522,7 +522,7 @@ fn main() {
                                 };
                             }
                             w::Precompiled::Component => {
-                                eprintln!("The file is an AOT compiled Wasmtime component")
+                                println!("The file is an AOT compiled Wasmtime component")
                             }
                         }
                     }
