@@ -637,11 +637,47 @@ fn get_aot_target(bytes: &[u8]) -> Result<SupportedTarget, String> {
                     )
                 }
             }
+
             other => Err(format!(
                 "Unsupported architecture {other:?} in AOT compiled file"
             )),
         }
     } else {
         Err("Failed to parse AOT compiled file as ELF".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pulley_aot() -> Vec<u8> {
+        let config = get_config(false, false, &SupportedTarget::WasmtimePulley64);
+        Engine::new(&config)
+            .unwrap()
+            .precompile_module(b"\0asm\x01\0\0\0")
+            .unwrap()
+    }
+
+    #[test]
+    fn detects_pulley64_aot_target() {
+        assert!(matches!(
+            get_aot_target(&pulley_aot()),
+            Ok(SupportedTarget::WasmtimePulley64)
+        ));
+    }
+
+    #[test]
+    fn rejects_riscv_aot_without_pulley64_flag() {
+        let mut bytes = pulley_aot();
+        for (flags, expected) in [
+            (1u32 << 2, "pulley32 artifacts are not supported"),
+            (0, "missing expected e_flags"),
+        ] {
+            // ELF64 stores its 32-bit e_flags field at byte 48.
+            bytes[48..52].copy_from_slice(&flags.to_le_bytes());
+            let error = get_aot_target(&bytes).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
     }
 }
