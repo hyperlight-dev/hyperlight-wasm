@@ -158,8 +158,19 @@ mod tests {
         );
         let committed = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
         assert!(
-            committed == hyperlight_component_csharp::RUNTIME_SOURCE,
+            committed == hyperlight_component_csharp::RUNTIME_SOURCE.replace("\r\n", "\n"),
             "copy hyperlight_component_csharp::RUNTIME_SOURCE to {path}"
+        );
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../dotnet/src/Hyperlight.Wasm/Component/FrameworkCompilerServices.cs"
+        );
+        let committed = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+        assert!(
+            committed
+                == hyperlight_component_csharp::FRAMEWORK_COMPILER_SERVICES_SOURCE
+                    .replace("\r\n", "\n"),
+            "copy hyperlight_component_csharp::FRAMEWORK_COMPILER_SERVICES_SOURCE to {path}"
         );
     }
 }

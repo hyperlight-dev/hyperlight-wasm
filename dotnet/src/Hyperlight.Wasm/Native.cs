@@ -7,7 +7,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Hyperlight.Wasm;
 
 /// <summary>Declarations from <c>hyperlight_wasm.h</c>.</summary>
-internal static unsafe partial class Native
+internal static unsafe class Native
 {
     private const string Library = "hyperlight_wasm_capi";
 
@@ -25,81 +25,87 @@ internal static unsafe partial class Native
         public nuint Len;
     }
 
-    [LibraryImport(Library)]
-    internal static partial nint hlw_error_new(byte* message, nuint len);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate nint HostCallback(nint env, Bytes* args, nuint nargs, nint result);
 
-    [LibraryImport(Library)]
-    internal static partial uint hlw_error_kind(nint error);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void HostFinalizer(nint env);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_error_message(nint error, out byte* message, out nuint len);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint hlw_error_new(byte* message, nuint len);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_error_delete(nint error);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern uint hlw_error_kind(nint error);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_buf_delete(Buf* buf);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_error_message(nint error, out byte* message, out nuint len);
 
-    [LibraryImport(Library)]
-    internal static partial nint hlw_config_new();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_error_delete(nint error);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_config_delete(nint config);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_buf_delete(Buf* buf);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_config_scratch_size(nint config, nuint size);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint hlw_config_new();
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_config_h2g_buffer_size(nint config, nuint size);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_config_delete(nint config);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_config_h2g_pool_pages(nint config, nuint pages);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_config_scratch_size(nint config, nuint size);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_config_h2g_queue_size(nint config, nuint entries);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_config_h2g_buffer_size(nint config, nuint size);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_config_g2h_buffer_size(nint config, nuint size);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_config_h2g_pool_pages(nint config, nuint pages);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_config_g2h_pool_pages(nint config, nuint pages);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_config_h2g_queue_size(nint config, nuint entries);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_config_g2h_queue_size(nint config, nuint entries);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_config_g2h_buffer_size(nint config, nuint size);
 
-    [LibraryImport(Library)]
-    internal static partial nint hlw_config_runtime_file(nint config, byte* path, nuint len);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_config_g2h_pool_pages(nint config, nuint pages);
 
-    [LibraryImport(Library)]
-    internal static partial nint hlw_config_interrupt_signal_offset(nint config, byte offset);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_config_g2h_queue_size(nint config, nuint entries);
 
-    [LibraryImport(Library)]
-    internal static partial nint hlw_sandbox_new(nint config, out SandboxHandle sandbox);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint hlw_config_runtime_file(nint config, byte* path, nuint len);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_sandbox_delete(nint sandbox);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint hlw_config_interrupt_signal_offset(nint config, byte offset);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_result_set(nint result, Bytes data);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint hlw_sandbox_new(nint config, out SandboxHandle sandbox);
 
-    [LibraryImport(Library)]
-    internal static partial nint hlw_sandbox_register(
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_sandbox_delete(nint sandbox);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_result_set(nint result, Bytes data);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint hlw_sandbox_register(
         SandboxHandle sandbox,
         byte* name,
         nuint nameLen,
         nuint nargs,
-        delegate* unmanaged<nint, Bytes*, nuint, nint, nint> func,
+        nint func,
         nint env,
-        delegate* unmanaged<nint, void> finalizer);
+        nint finalizer);
 
-    [LibraryImport(Library)]
-    internal static partial nint hlw_sandbox_load_file(SandboxHandle sandbox, byte* path, nuint len);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint hlw_sandbox_load_file(SandboxHandle sandbox, byte* path, nuint len);
 
-    [LibraryImport(Library)]
-    internal static partial nint hlw_sandbox_load(SandboxHandle sandbox, Bytes component);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint hlw_sandbox_load(SandboxHandle sandbox, Bytes component);
 
-    [LibraryImport(Library)]
-    internal static partial nint hlw_sandbox_call(
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint hlw_sandbox_call(
         SandboxHandle sandbox,
         byte* name,
         nuint nameLen,
@@ -107,24 +113,24 @@ internal static unsafe partial class Native
         nuint nargs,
         Buf* result);
 
-    [LibraryImport(Library)]
-    internal static partial nint hlw_sandbox_snapshot(SandboxHandle sandbox, out SnapshotHandle snapshot);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint hlw_sandbox_snapshot(SandboxHandle sandbox, out SnapshotHandle snapshot);
 
-    [LibraryImport(Library)]
-    internal static partial nint hlw_sandbox_restore(SandboxHandle sandbox, SnapshotHandle snapshot);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint hlw_sandbox_restore(SandboxHandle sandbox, SnapshotHandle snapshot);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_snapshot_delete(nint snapshot);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_snapshot_delete(nint snapshot);
 
-    [LibraryImport(Library)]
-    internal static partial nint hlw_sandbox_interrupt_handle(SandboxHandle sandbox, out InterruptHandleHandle handle);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint hlw_sandbox_interrupt_handle(SandboxHandle sandbox, out InterruptHandleHandle handle);
 
-    [LibraryImport(Library)]
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
-    internal static partial bool hlw_interrupt_handle_kill(InterruptHandleHandle handle);
+    internal static extern bool hlw_interrupt_handle_kill(InterruptHandleHandle handle);
 
-    [LibraryImport(Library)]
-    internal static partial void hlw_interrupt_handle_delete(nint handle);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void hlw_interrupt_handle_delete(nint handle);
 
     /// <summary>Throws if <paramref name="error"/> is not null, and frees it.</summary>
     internal static void Check(nint error, Exception? inner = null)

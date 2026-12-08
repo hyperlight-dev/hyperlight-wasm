@@ -17,16 +17,15 @@ make-vendor-tar:
         -C ./src wasm_runtime hyperlight_wasm_macro
 
 wasm-tools-version := "1.235.0"
-cargo-component-version := "0.21.1"
 wit-bindgen-version := "0.58.0"
-cargo-hyperlight-version := "0.1.14"
+cargo-hyperlight-version := "0.1.15"
 
 # Installs a crate unless `<command> --version` already reports the pinned version.
 [private]
 ensure-tool crate version command:
     {{ if os() == "windows" { "if (-not ($(try { " + command + " --version 2>$null } catch {}) -like '*" + version + "*')) { cargo install --locked --force --version " + version + " " + crate + " }" } else { command + " --version 2>/dev/null | grep -qF '" + version + "' || cargo install --locked --force --version " + version + " " + crate } }}
 
-ensure-tools: (ensure-tool "wasm-tools" wasm-tools-version "wasm-tools") (ensure-tool "cargo-component" cargo-component-version "cargo component") (ensure-tool "wit-bindgen-cli" wit-bindgen-version "wit-bindgen") ensure-cargo-hyperlight
+ensure-tools: (ensure-tool "wasm-tools" wasm-tools-version "wasm-tools") (ensure-tool "wit-bindgen-cli" wit-bindgen-version "wit-bindgen") ensure-cargo-hyperlight
 
 ensure-cargo-hyperlight: (ensure-tool "cargo-hyperlight" cargo-hyperlight-version "cargo hyperlight")
 
@@ -56,19 +55,15 @@ build-pulley-rust-wasm-examples target=default-target features="": (mkdir-redist
     cargo run -p hyperlight-wasm-aot compile --pulley {{ if features =~ "gdb" {"--debug"} else {""} }} {{ if features =~ "wasmtime_latest" {"--wasmtime-version latest"} else {""} }} ./src/tests/rust_guests/rust_wasm_samples/target/wasm32-unknown-unknown/{{ target }}/rust_wasm_samples.wasm ./build/{{ target }}/rust_wasm_samples.aot
 
 build-rust-component-examples target=default-target features="": (compile-wit)
-    # use cargo component so we don't get all the wasi imports https://github.com/bytecodealliance/cargo-component?tab=readme-ov-file#relationship-with-wasm32-wasip2
-    # we also explicitly target wasm32-unknown-unknown since cargo component might try to pull in wasi imports https://github.com/bytecodealliance/cargo-component/issues/290
     rustup target add wasm32-unknown-unknown
-    cd ./src/tests/rust_guests/component_sample && cargo component build --target wasm32-unknown-unknown --profile={{ if target == "debug" {"dev"} else { target } }}
+    cd ./src/tests/rust_guests/component_sample && cargo build --profile={{ if target == "debug" {"dev"} else { target } }}
     cargo run -p hyperlight-wasm-aot compile {{ if features =~ "gdb" {"--debug"} else {""} }} {{ if features =~ "wasmtime_latest" {"--wasmtime-version latest"} else {""} }} --component ./src/tests/rust_guests/component_sample/target/wasm32-unknown-unknown/{{ target }}/component_sample.wasm ./build/{{ target }}/component_sample.aot
-    cd ./src/tests/rust_guests/greeter_sample && cargo component build --target wasm32-unknown-unknown --profile={{ if target == "debug" {"dev"} else { target } }}
+    cd ./src/tests/rust_guests/greeter_sample && cargo build --profile={{ if target == "debug" {"dev"} else { target } }}
     cargo run -p hyperlight-wasm-aot compile {{ if features =~ "gdb" {"--debug"} else {""} }} {{ if features =~ "wasmtime_latest" {"--wasmtime-version latest"} else {""} }} --component ./src/tests/rust_guests/greeter_sample/target/wasm32-unknown-unknown/{{ target }}/greeter_sample.wasm ./build/{{ target }}/greeter_sample.aot
 
 build-pulley-rust-component-examples target=default-target features="": (compile-wit)
-    # use cargo component so we don't get all the wasi imports https://github.com/bytecodealliance/cargo-component?tab=readme-ov-file#relationship-with-wasm32-wasip2
-    # we also explicitly target wasm32-unknown-unknown since cargo component might try to pull in wasi imports https://github.com/bytecodealliance/cargo-component/issues/290
     rustup target add wasm32-unknown-unknown
-    cd ./src/tests/rust_guests/component_sample && cargo component build --target wasm32-unknown-unknown --profile={{ if target == "debug" {"dev"} else { target } }}
+    cd ./src/tests/rust_guests/component_sample && cargo build --profile={{ if target == "debug" {"dev"} else { target } }}
     cargo run -p hyperlight-wasm-aot compile --pulley {{ if features =~ "gdb" {"--debug"} else {""} }} {{ if features =~ "wasmtime_latest" {"--wasmtime-version latest"} else {""} }} --component ./src/tests/rust_guests/component_sample/target/wasm32-unknown-unknown/{{ target }}/component_sample.wasm ./build/{{ target }}/component_sample.aot
 
 check target=default-target:
@@ -187,7 +182,7 @@ run-examples-components target=default-target features="":
 dotnet-test-assets target=default-target features="":
     cargo build -p hyperlight-wasm-capi -p hyperlight-wasm-csharp-bindgen {{ if features =="" {''} else {"--no-default-features -F kvm -F " + features } }} --profile={{ if target == "debug" {"dev"} else { target } }}
 
-# Runs the .NET tests. Needs the .NET 10 SDK or later.
+# Runs the .NET tests. Needs the .NET 8 SDK or later.
 dotnet-test target=default-target features="": (build-rust-component-examples target features) (dotnet-test-prebuilt target features)
 
 # Runs the .NET tests on the component_sample component that build-ci-examples builds. The test
@@ -203,9 +198,14 @@ dotnet-tests := "dotnet/tests/Hyperlight.Wasm.Tests"
 # A hung test fails after 5 minutes and is named in the output.
 [private]
 [linux]
+dotnet-run-tests target *args:
+    dotnet test {{ dotnet-tests }} -c {{ if target == "debug" {"Debug"} else {"Release"} }} --blame-hang-timeout 5m --blame-hang-dump-type none {{ args }}
+
+[private]
 [windows]
 dotnet-run-tests target *args:
     dotnet test {{ dotnet-tests }} -c {{ if target == "debug" {"Debug"} else {"Release"} }} --blame-hang-timeout 5m --blame-hang-dump-type none {{ args }}
+    if ('{{ arch }}' -eq 'x86_64') { dotnet run --project dotnet/tests/Hyperlight.Wasm.FrameworkSmoke --framework net472 -c {{ if target == "debug" {"Debug"} else {"Release"} }} }
 
 # `dotnet test` runs tests inside the dotnet host, which lacks the hypervisor entitlement.
 # The test project is an executable, so sign it with the entitlement and run it.
@@ -213,14 +213,32 @@ dotnet-run-tests target *args:
 [macos]
 dotnet-run-tests target *args:
     dotnet build {{ dotnet-tests }} -c {{ if target == "debug" {"Debug"} else {"Release"} }} {{ args }}
-    codesign -f -s - --entitlements dev/macos-entitlements.plist {{ dotnet-tests }}/bin/{{ if target == "debug" {"Debug"} else {"Release"} }}/net10.0/Hyperlight.Wasm.Tests
-    {{ dotnet-tests }}/bin/{{ if target == "debug" {"Debug"} else {"Release"} }}/net10.0/Hyperlight.Wasm.Tests
+    codesign -f -s - --entitlements dev/macos-entitlements.plist {{ dotnet-tests }}/bin/{{ if target == "debug" {"Debug"} else {"Release"} }}/net8.0/Hyperlight.Wasm.Tests
+    {{ dotnet-tests }}/bin/{{ if target == "debug" {"Debug"} else {"Release"} }}/net8.0/Hyperlight.Wasm.Tests
 
 # Packs the .NET packages for this machine's runtime identifier into dotnet/artifacts
 dotnet-pack target="release":
     cargo build -p hyperlight-wasm-capi -p hyperlight-wasm-csharp-bindgen --profile={{ if target == "debug" {"dev"} else { target } }}
     dotnet pack dotnet/src/Hyperlight.Wasm -c {{ if target == "debug" {"Debug"} else {"Release"} }} -o dotnet/artifacts
     dotnet pack dotnet/src/Hyperlight.Wasm.Build -c {{ if target == "debug" {"Debug"} else {"Release"} }} -o dotnet/artifacts
+
+dotnet-rid := (if os() == "windows" { "win" } else if os() == "macos" { "osx" } else { "linux" }) + (if arch == "x86_64" { "-x64" } else { "-arm64" })
+native-lib-prefix := if os() == "windows" { "" } else { "lib" }
+native-lib-suffix := if os() == "windows" { ".dll" } else if os() == "macos" { ".dylib" } else { ".so" }
+
+# Builds the .NET packages' native libraries in release and copies them to dotnet/native/runtimes/<rid>/native
+dotnet-native:
+    cargo build -p hyperlight-wasm-capi -p hyperlight-wasm-csharp-bindgen --release
+    mkdir {{ mkdir-arg }} dotnet/native/runtimes/{{ dotnet-rid }}/native
+    {{ if os() == "windows" { "Copy-Item -Force" } else { "cp" } }} target/release/{{ native-lib-prefix }}hyperlight_wasm_capi{{ native-lib-suffix }} dotnet/native/runtimes/{{ dotnet-rid }}/native/
+    {{ if os() == "windows" { "Copy-Item -Force" } else { "cp" } }} target/release/{{ native-lib-prefix }}hyperlight_wasm_csharp_bindgen{{ native-lib-suffix }} dotnet/native/runtimes/{{ dotnet-rid }}/native/
+
+# Packs version `version` of the .NET packages with the linux-x64, win-x64 and osx-arm64 libraries staged in dotnet/native/runtimes into dotnet/artifacts
+dotnet-pack-prebuilt version: (dotnet-pack-project "Hyperlight.Wasm" version) (dotnet-pack-project "Hyperlight.Wasm.Build" version)
+
+[private]
+dotnet-pack-project project version:
+    dotnet pack dotnet/src/{{ project }} -c Release -o dotnet/artifacts -p:HyperlightNativeRuntimesDir={{ justfile_directory() }}/dotnet/native/runtimes/ -p:Version={{ version }}
 
 # Test a component and a module compiled with pulley
 examples-pulley target=default-target features="": (build-pulley-rust-component-examples target features) (build-pulley-rust-wasm-examples target features) (run-examples-pulley target features)

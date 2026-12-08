@@ -1,6 +1,10 @@
 #[allow(warnings)]
 #[rustfmt::skip]
-mod bindings;
+mod bindings {
+    wit_bindgen::generate!({
+        world: "example",
+    });
+}
 
 use std::sync::atomic::{AtomicU32, Ordering};
 

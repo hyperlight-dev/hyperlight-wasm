@@ -14,6 +14,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+// Core's builder initializes immediately; this API registers functions first.
+#![allow(deprecated)]
+
 use std::collections::HashMap;
 
 use hyperlight_common::flatbuffer_wrappers::host_function_definition::HostFunctionDefinition;
@@ -112,8 +115,7 @@ impl ProtoWasmSandbox {
             ),
         };
 
-        let host_function_definitions_bytes: Vec<u8> = (&host_function_definitions)
-            .try_into()
+        let host_function_definitions_bytes = postcard::to_allocvec(&host_function_definitions)
             .map_err(|e| new_error!("Failed to serialize host function details: {:?}", e))?;
 
         let mut sandbox = match self.inner.take() {

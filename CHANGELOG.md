@@ -7,21 +7,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-* Add `SandboxBuilder::with_interrupt_vcpu_sigrtmin_offset` to change the signal that interrupts a guest on Linux.
-* Experimental: add the `experimental_runtime_file` feature, with `SandboxBuilder::with_runtime_file` to load the guest runtime from a file.
-* Experimental: add the `hyperlight-wasm-capi` crate, a C API that calls component functions with arguments and results in Hyperlight's component wire format. It is not published.
-* Experimental: add the `Hyperlight.Wasm` and `Hyperlight.Wasm.Build` .NET packages, which run components from .NET with typed C# bindings generated from WIT at build time. See `dotnet/README.md`. They are not published.
-* Experimental: add `hyperlight-wasm-aot experimental-build-runtime`, which builds a guest runtime for a WIT world. `Hyperlight.Wasm.Build` runs it for `HyperlightWit` items with `Runtime` set, and precompiles `HyperlightComponent` items. `HyperlightWasmtimeVersion` selects the Wasmtime version for both.
-* Accept a `.wit` file or a directory of `.wit` files in `WIT_WORLD` when building the guest runtime. `host_bindgen!()` without arguments still needs a wasm-encoded package.
+* Support .NET Framework 4.7.2 on Windows x64 in `Hyperlight.Wasm`. Build applications with the .NET 8 SDK or later, C# 12, and `PlatformTarget=x64`.
 
 ### Changed
 
-* Update Hyperlight dependencies to 0.19.0.
-* Change component function names to `<instance>#<function>`. Generate host bindings with `hyperlight-component-macro` 0.19.
+* Update Hyperlight dependencies to the `release/v0.20.0` branch. (#589)
+* Raise the host minimum Rust version to 1.95. Use Rust 1.95 or later for host builds; repository builds use 1.99.1. (#589)
+* Map WIT `char` to `Hyperlight.Component.UnicodeScalar` instead of `System.Text.Rune` in C# bindings. Regenerate bindings and update callers to use `UnicodeScalar`; use its constructor and `Value` property to convert code points. (#589)
+* Build the guest runtime with its own `rust-toolchain.toml`, pinned to Rust 1.94.1. Install it with `rustup toolchain install 1.94.1 --component rust-src,clippy`. Host `RUSTUP_TOOLCHAIN` settings no longer override the guest compiler, including for `hyperlight-wasm-aot experimental-build-runtime`; change the runtime source's pin for a custom compiler. Stable Rust 1.95+ cannot build the current custom guest target. (#589)
 
 ### Removed
 
-* Remove `SandboxBuilder::with_guest_heap_size`. The guest heap uses scratch memory, so size it with `with_guest_scratch_size`.
+* Remove the `print_debug` Cargo feature. Remove it from dependency feature lists and build commands. For code that used core's `hyperlight_host::debug!`, use `tracing::debug!` instead. (#589)
+
+## [NuGet 0.17.1-preview] - Unreleased
+
+This is a .NET-only patch. The native libraries, guest runtime and `hyperlight-wasm-aot` remain at hyperlight-wasm 0.17.0; no Cargo crates are republished.
+
+### Changed
+
+* Support .NET 8 and later in `Hyperlight.Wasm` and `Hyperlight.Wasm.Build`, including binding generation with the .NET 8 SDK and C# 12.
+
+## [v0.17.0] - 2026-11
+
+### Added
+
+* Add `SandboxBuilder::with_interrupt_vcpu_sigrtmin_offset` to change the signal that interrupts a guest on Linux. (#564)
+* Experimental: add the `experimental_runtime_file` feature, with `SandboxBuilder::with_runtime_file` to load the guest runtime from a file. (#564)
+* Experimental: add the `hyperlight-wasm-capi` crate, a C API that calls component functions with arguments and results in Hyperlight's component wire format. It is not published. (#564)
+* Experimental: add the `Hyperlight.Wasm` and `Hyperlight.Wasm.Build` .NET packages, which run components from .NET with typed C# bindings generated from WIT at build time. See `dotnet/README.md`. They are published to NuGet as prereleases for linux-x64, win-x64 and osx-arm64. (#564, #575)
+* Experimental: add `hyperlight-wasm-aot experimental-build-runtime`, which builds a guest runtime for a WIT world. `Hyperlight.Wasm.Build` runs it for `HyperlightWit` items with `Runtime` set, and precompiles `HyperlightComponent` items. `HyperlightWasmtimeVersion` selects the Wasmtime version for both. (#574)
+* Accept a `.wit` file or a directory of `.wit` files in `WIT_WORLD` when building the guest runtime. `host_bindgen!()` without arguments still needs a wasm-encoded package. (#574)
+
+### Changed
+
+* Update Hyperlight dependencies to 0.19.0. (#572)
+* Change component function names to `<instance>#<function>`. Generate host bindings with `hyperlight-component-macro` 0.19. (#572)
+
+### Removed
+
+* Remove `SandboxBuilder::with_guest_heap_size`. The guest heap uses scratch memory, so size it with `with_guest_scratch_size`. (#572)
+
+### Fixed
+
+* Fix the aarch64 guest runtime's instruction cache synchronization, which could make guests fail on KVM. (#578)
 
 ## [v0.16.0] - 2026-11
 
@@ -96,7 +125,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The Initial Hyperlight-wasm Release 🎉 
 
 
-[Prerelease]: <https://github.com/hyperlight-dev/hyperlight-wasm/compare/v0.16.0...HEAD>
+[Prerelease]: <https://github.com/hyperlight-dev/hyperlight-wasm/compare/v0.17.0...HEAD>
+[v0.17.0]: <https://github.com/hyperlight-dev/hyperlight-wasm/compare/v0.16.0...v0.17.0>
 [v0.16.0]: <https://github.com/hyperlight-dev/hyperlight-wasm/compare/v0.15.0...v0.16.0>
 [v0.15.0]: <https://github.com/hyperlight-dev/hyperlight-wasm/compare/v0.14.0...v0.15.0>
 [v0.14.0]: <https://github.com/hyperlight-dev/hyperlight-wasm/compare/v0.12.0...v0.14.0>

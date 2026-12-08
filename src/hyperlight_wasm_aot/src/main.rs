@@ -18,34 +18,158 @@ use std::fmt::Display;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use cargo_metadata::{MetadataCommand, Package};
-use cargo_util_schemas::manifest::PackageName;
 use clap::{Parser, Subcommand, ValueEnum};
 use object::read::elf::ElfFile64;
 use object::{Architecture, Endianness, FileFlags, Object};
-use wasmtime::{Config, Engine, Module, OptLevel, Precompiled};
-
-#[derive(Debug)]
-enum SupportedTarget {
-    X86_64UnknownNone,
-    AArch64UnknownNone,
-    WasmtimePulley64,
-}
-
-impl Display for SupportedTarget {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            SupportedTarget::X86_64UnknownNone => write!(f, "x86_64-unknown-none"),
-            SupportedTarget::AArch64UnknownNone => write!(f, "aarch64-unknown-none"),
-            SupportedTarget::WasmtimePulley64 => write!(f, "pulley64"),
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
 enum WasmtimeVersion {
     Lts,
     Latest,
+}
+impl Display for WasmtimeVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WasmtimeVersion::Lts => write!(f, "LTS"),
+            WasmtimeVersion::Latest => write!(f, "latest"),
+        }
+    }
+}
+impl WasmtimeVersion {
+    fn dependency_version(self) -> &'static str {
+        match self {
+            WasmtimeVersion::Lts => std::env!("WASMTIME_LTS_VERSION"),
+            WasmtimeVersion::Latest => std::env!("WASMTIME_LATEST_VERSION"),
+        }
+    }
+}
+enum WasmtimeVersioned<Lts, Latest> {
+    Lts(Lts),
+    Latest(Latest),
+}
+macro_rules! wvt {
+    ($t:ident) => {
+        type $t = WasmtimeVersioned<wasmtime_lts::$t, wasmtime::$t>;
+    };
+}
+wvt!(Config);
+impl Config {
+    fn new(wv: WasmtimeVersion) -> Config {
+        match wv {
+            WasmtimeVersion::Lts => WasmtimeVersioned::Lts(wasmtime_lts::Config::new()),
+            WasmtimeVersion::Latest => WasmtimeVersioned::Latest(wasmtime::Config::new()),
+        }
+    }
+}
+
+macro_rules! wv {
+    (@impl [] [$($acc:tt)*] $v:ident, $($_:tt)*) => {
+        match &mut $v {
+            $($acc)*
+        }
+    };
+    (@impl [nonexhaustive] [$($acc:tt)*] $v:ident, $($x:tt)*) => {
+        wv!(@impl [] [$($acc)* _ => {}] $v, $($x)*)
+    };
+    (@impl [$variant:ident $module:ident $($scope:tt)*] [$($acc:tt)*] $v:ident, $($x:tt)*) => {
+        wv!(@impl [$($scope)*] [$($acc)*
+          WasmtimeVersioned::$variant($v) => {
+              #[allow(unused)]
+              use $module as w;
+              $($x)*
+          },
+        ] $v, $($x)*)
+    };
+    (@scoped [$($scope:tt)*], $v:ident . $($x:tt)*) => {
+        wv!(@impl [$($scope)*] [] $v, $v.$($x)*;)
+    };
+    (@scoped [$($scope:tt)*], $v:ident, $($x:tt)*) => {
+        wv!(@impl [$($scope)*] [] $v, $($x)*)
+    };
+    (latest, $($x:tt)*) => {
+        wv!(@scoped [Latest wasmtime nonexhaustive], $($x)*)
+    };
+    (lts, $($x:tt)*) => {
+        wv!(@scoped [Lts wasmtime_lts nonexhaustive], $($x)*)b
+    };
+    ($($x:tt)*) => {
+        wv!(@scoped [Lts wasmtime_lts Latest wasmtime], $($x)*)
+    };
+}
+macro_rules! wvwv {
+    ($v:ident, $($x:tt)*) => {
+        match $v {
+            WasmtimeVersioned::Lts($v) => {
+                #[allow(unused)]
+                use wasmtime_lts as w;
+                WasmtimeVersioned::Lts($($x)*)
+            }
+            WasmtimeVersioned::Latest($v) => {
+                #[allow(unused)]
+                use wasmtime as w;
+                WasmtimeVersioned::Latest($($x)*)
+            }
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug)]
+enum SupportedTarget {
+    X86_64UnknownHyperlight,
+    AArch64UnknownHyperlight,
+    WasmtimePulley64,
+}
+impl SupportedTarget {
+    fn wasmtime_target(self) -> String {
+        match self {
+            SupportedTarget::X86_64UnknownHyperlight => "x86_64-unknown-hyperlight".to_string(),
+            SupportedTarget::AArch64UnknownHyperlight => "aarch64-unknown-hyperlight".to_string(),
+            SupportedTarget::WasmtimePulley64 => "pulley64".to_string(),
+        }
+    }
+    fn apply_wasmtime_config(self, mut config: &mut Config) {
+        wv!(config.target(&self.wasmtime_target()).unwrap());
+        if let SupportedTarget::X86_64UnknownHyperlight = self {
+            // Enable x86_float_abi_ok only for the latest Wasmtime version.
+            // Safety:
+            // - If using the new upstream x86_64-unknown-hyperlight
+            //   targets, they are hard float already
+            // - Otherwise, we use cargo-hyperlight to build the
+            //   guest, which sets the Rust target to be compiled with
+            //   the hard-float ABI manually via `-Zbuild-std` and a
+            //   custom target JSON configuration See
+            //   https://github.com/bytecodealliance/wasmtime/pull/11553
+            unsafe {
+                wv!(latest, config.x86_float_abi_ok(true));
+            }
+        }
+    }
+}
+impl Display for SupportedTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.wasmtime_target())
+    }
+}
+
+#[derive(Clone, Copy, Parser)]
+struct TargetSelection {
+    /// Pre-compile for the pulley64 target
+    #[arg(long)]
+    pulley: bool,
+}
+
+impl From<TargetSelection> for SupportedTarget {
+    fn from(ts: TargetSelection) -> SupportedTarget {
+        if ts.pulley {
+            Self::WasmtimePulley64
+        } else {
+            #[cfg(target_arch = "x86_64")]
+            let target = Self::X86_64UnknownHyperlight;
+            #[cfg(target_arch = "aarch64")]
+            let target = Self::AArch64UnknownHyperlight;
+            target
+        }
+    }
 }
 
 #[derive(Parser)]
@@ -79,9 +203,8 @@ enum Commands {
         #[arg(long)]
         minimal: bool,
 
-        /// Pre-compile for the pulley64 target
-        #[arg(long)]
-        pulley: bool,
+        #[command(flatten)]
+        target_selection: TargetSelection,
 
         /// Wasmtime version used for precompilation
         #[arg(long, value_enum, default_value = "lts")]
@@ -104,8 +227,8 @@ enum Commands {
 
     /// Experimental: build a guest runtime for a WIT world
     ///
-    /// Needs rustup and clang. Builds with Rust 1.94.1 unless RUSTUP_TOOLCHAIN is
-    /// set. Use a runtime with hosts and precompiled components from this version
+    /// Needs rustup and clang. Builds with the runtime's pinned Rust toolchain.
+    /// Use a runtime with hosts and precompiled components from this version
     /// of hyperlight-wasm.
     ExperimentalBuildRuntime {
         /// The `.wit` file, directory of `.wit` files or wasm-encoded WIT package that defines the world
@@ -140,10 +263,6 @@ enum RuntimeSource {
 include!(concat!(env!("OUT_DIR"), "/runtime_source.rs"));
 
 type BoxError = Box<dyn std::error::Error>;
-
-/// The toolchain that builds the runtime when `RUSTUP_TOOLCHAIN` is unset.
-/// Keep it in sync with rust-toolchain.toml.
-const RUNTIME_TOOLCHAIN: &str = "1.94.1";
 
 /// Returns the runtime's manifest, extracting an embedded source into `target_dir`.
 /// The caller holds the lock on `target_dir`.
@@ -230,9 +349,16 @@ fn build_runtime(
     let target = format!("{}-hyperlight-none", std::env::consts::ARCH);
 
     let mut cmd = cargo_hyperlight::cargo()?;
+    cmd.toolchain_file(
+        manifest
+            .parent()
+            .ok_or("runtime manifest has no directory")?
+            .join("rust-toolchain.toml"),
+    )?;
     // Cargo reads `.cargo/config.toml` from its working directory upward, so
     // run it from the runtime source, not the caller's project.
     cmd.env_clear_cargo()
+        .env_remove("RUSTC_WORKSPACE_WRAPPER")
         .current_dir(
             manifest
                 .parent()
@@ -252,10 +378,6 @@ fn build_runtime(
         Some(world) => cmd.env("WIT_WORLD_NAME", world),
         None => cmd.env_remove("WIT_WORLD_NAME"),
     };
-    // Stable Rust 1.95 and later reject the guest's custom target.
-    if std::env::var_os("RUSTUP_TOOLCHAIN").is_none() {
-        cmd.env("RUSTUP_TOOLCHAIN", RUNTIME_TOOLCHAIN);
-    }
     if wasmtime_version == WasmtimeVersion::Latest {
         cmd.args(["--no-default-features", "--features", "wasmtime_latest"]);
     }
@@ -290,74 +412,6 @@ fn build_runtime(
     Ok(())
 }
 
-/// Precompile bytes using the LTS wasmtime version
-fn precompile_bytes_lts(
-    bytes: &[u8],
-    debug: bool,
-    minimal: bool,
-    pulley: bool,
-    is_component: bool,
-) -> Vec<u8> {
-    let mut config = wasmtime_lts::Config::new();
-    if pulley {
-        config.target("pulley64").unwrap();
-    } else {
-        #[cfg(target_arch = "x86_64")]
-        config.target("x86_64-unknown-none").unwrap();
-        #[cfg(target_arch = "aarch64")]
-        config.target("aarch64-unknown-none").unwrap();
-    }
-    if debug {
-        config.debug_info(true);
-        config.cranelift_opt_level(wasmtime_lts::OptLevel::None);
-    }
-    if minimal {
-        config.generate_address_map(false);
-        config.native_unwind_info(false);
-    }
-    let engine = wasmtime_lts::Engine::new(&config).unwrap();
-    if is_component {
-        engine.precompile_component(bytes).unwrap()
-    } else {
-        engine.precompile_module(bytes).unwrap()
-    }
-}
-
-/// Detect and deserialize using the LTS wasmtime version
-fn detect_and_deserialize_lts(bytes: &[u8], debug: bool, file: &str) {
-    let mut config = wasmtime_lts::Config::new();
-    #[cfg(target_arch = "x86_64")]
-    config.target("x86_64-unknown-none").unwrap();
-    #[cfg(target_arch = "aarch64")]
-    config.target("aarch64-unknown-none").unwrap();
-    if debug {
-        config.debug_info(true);
-        config.cranelift_opt_level(wasmtime_lts::OptLevel::None);
-    }
-    let engine = wasmtime_lts::Engine::new(&config).unwrap();
-    match wasmtime_lts::Engine::detect_precompiled(bytes) {
-        Some(wasmtime_lts::Precompiled::Module) => {
-            println!("The file is a valid AOT compiled Wasmtime module");
-            match unsafe { wasmtime_lts::Module::deserialize(&engine, bytes) } {
-                Ok(_) => println!(
-                    "File {} was AOT compiled with a compatible wasmtime version (LTS)",
-                    file
-                ),
-                Err(e) => eprintln!("{}", e),
-            }
-        }
-        Some(wasmtime_lts::Precompiled::Component) => {
-            println!("The file is an AOT compiled Wasmtime component")
-        }
-        None => {
-            eprintln!(
-                "Error - {} is not a valid AOT compiled Wasmtime module or component",
-                file
-            );
-        }
-    }
-}
-
 fn main() {
     let cli = Cli::parse();
 
@@ -368,7 +422,7 @@ fn main() {
             component,
             debug,
             minimal,
-            pulley,
+            target_selection,
             wasmtime_version,
         } => {
             let outfile = match output {
@@ -380,169 +434,106 @@ fn main() {
                 }
             };
 
-            match wasmtime_version {
-                WasmtimeVersion::Latest => {
-                    let target = if pulley {
-                        SupportedTarget::WasmtimePulley64
-                    } else {
-                        #[cfg(target_arch = "x86_64")]
-                        let target = SupportedTarget::X86_64UnknownNone;
-                        #[cfg(target_arch = "aarch64")]
-                        let target = SupportedTarget::AArch64UnknownNone;
-                        target
-                    };
-                    if debug {
-                        println!(
-                            "Aot Compiling {} to [{}]: {} with debug info and optimizations off (latest wasmtime)",
-                            input, target, outfile
-                        );
-                    } else {
-                        println!(
-                            "Aot Compiling {} to [{}]: {} (latest wasmtime)",
-                            input, target, outfile
-                        );
-                    }
-                    let config = get_config(debug, minimal, &target);
-                    let engine = Engine::new(&config).unwrap();
-                    let bytes = std::fs::read(&input).unwrap();
-                    let serialized = if component {
-                        engine.precompile_component(&bytes).unwrap()
-                    } else {
-                        engine.precompile_module(&bytes).unwrap()
-                    };
-                    write_atomic(Path::new(&outfile), &serialized).unwrap();
-                }
-                WasmtimeVersion::Lts => {
-                    let target_name = if pulley {
-                        "pulley64"
-                    } else {
-                        #[cfg(target_arch = "x86_64")]
-                        {
-                            "x86_64-unknown-none"
-                        }
-                        #[cfg(target_arch = "aarch64")]
-                        {
-                            "aarch64-unknown-none"
-                        }
-                    };
-                    if debug {
-                        println!(
-                            "Aot Compiling {} to [{}]: {} with debug info and optimizations off (LTS wasmtime)",
-                            input, target_name, outfile
-                        );
-                    } else {
-                        println!(
-                            "Aot Compiling {} to [{}]: {} (LTS wasmtime)",
-                            input, target_name, outfile
-                        );
-                    }
-                    let bytes = std::fs::read(&input).unwrap();
-                    let serialized =
-                        precompile_bytes_lts(&bytes, debug, minimal, pulley, component);
-                    write_atomic(Path::new(&outfile), &serialized).unwrap();
-                }
+            let target = target_selection.into();
+
+            if debug {
+                println!(
+                    "Aot Compiling {} to [{}]: {} with debug info and optimizations off ({} wasmtime)",
+                    input, target, outfile, wasmtime_version
+                );
+            } else {
+                println!(
+                    "Aot Compiling {} to [{}]: {} ({} wasmtime)",
+                    input, target, outfile, wasmtime_version
+                );
             }
+
+            let config = get_config(wasmtime_version, debug, minimal, &target);
+            let mut engine = wvwv!(config, w::Engine::new(&config).unwrap());
+            let bytes = std::fs::read(&input).unwrap();
+            let serialized = if component {
+                wv!(engine, engine.precompile_component(&bytes).unwrap())
+            } else {
+                wv!(engine, engine.precompile_module(&bytes).unwrap())
+            };
+            write_atomic(Path::new(&outfile), &serialized).unwrap();
         }
         Commands::CheckWasmtimeVersion {
             file,
             debug,
             wasmtime_version,
         } => {
-            match wasmtime_version {
-                WasmtimeVersion::Latest => {
-                    // get the wasmtime version used by hyperlight-wasm-aot
-                    let metadata = MetadataCommand::new().exec().unwrap();
-                    let package_name = PackageName::new("wasmtime".to_string()).unwrap();
-                    let wasmtime_package: Option<&Package> = metadata
-                        .packages
-                        .iter()
-                        .filter(|p| p.name == package_name)
-                        .find(|p| p.version.major > 36);
-                    let version_number = match wasmtime_package {
-                        Some(pkg) => pkg.version.clone(),
-                        None => panic!("latest wasmtime dependency not found"),
-                    };
-                    if debug {
-                        println!(
-                            "Checking Wasmtime version used to compile debug info enabled file: {} (latest wasmtime)",
-                            file
-                        );
-                    } else {
-                        println!(
-                            "Checking Wasmtime version used to compile file: {} (latest wasmtime)",
-                            file
-                        );
-                    }
-                    let bytes = std::fs::read(&file).unwrap();
-                    let target = match get_aot_target(&bytes) {
-                        Ok(target) => target,
-                        Err(e) => {
-                            eprintln!(
-                                "Error - {} is not a valid precompiled Wasmtime module: {}",
-                                file, e
-                            );
-                            std::process::exit(1)
-                        }
-                    };
-                    let config = get_config(debug, false, &target);
-                    let engine = Engine::new(&config).unwrap();
-                    match Engine::detect_precompiled(&bytes) {
-                        Some(pre_compiled) => {
-                            match pre_compiled {
-                                Precompiled::Module => {
-                                    println!("The file is a valid AOT compiled Wasmtime module");
-                                    // It doesnt seem like the functions or data needed to extract the version of wasmtime used to compile the module are exposed in the wasmtime crate
-                                    // so we will try and load it and then catch the error and parse the version from the error message :-(
-                                    match unsafe { Module::deserialize(&engine, bytes) } {
-                                        Ok(_) => println!(
+            if debug {
+                println!(
+                    "Checking Wasmtime version used to compile with debug info enabled file: {} ({} wasmtime)",
+                    file, wasmtime_version
+                );
+            } else {
+                println!(
+                    "Checking Wasmtime version used to compile file: {} ({} wasmtime)",
+                    file, wasmtime_version
+                );
+            }
+
+            // get the wasmtime version used by hyperlight-wasm-aot
+            let version_number = wasmtime_version.dependency_version();
+
+            let bytes = std::fs::read(&file).unwrap();
+            let target = match get_aot_target(&bytes) {
+                Ok(target) => target,
+                Err(e) => {
+                    eprintln!(
+                        "Error - {} is not a valid precompiled Wasmtime module: {}",
+                        file, e
+                    );
+                    std::process::exit(1)
+                }
+            };
+            let config = get_config(wasmtime_version, debug, false, &target);
+            let engine = wvwv!(config, w::Engine::new(&config).unwrap());
+            wvwv!(
+                engine,
+                match w::Engine::detect_precompiled(&bytes) {
+                    Some(pre_compiled) => {
+                        match pre_compiled {
+                            w::Precompiled::Module => {
+                                println!("The file is a valid AOT compiled Wasmtime module");
+                                // It doesnt seem like the functions or data needed to extract the version of wasmtime used to compile the module are exposed in the wasmtime crate
+                                // so we will try and load it and then catch the error and parse the version from the error message :-(
+                                match unsafe { w::Module::deserialize(&engine, bytes) } {
+                                    Ok(_) => println!(
+                                        "File {} was AOT compiled to '{}' with wasmtime version compatible with: {}",
+                                        file, target, version_number
+                                    ),
+                                    Err(e) => {
+                                        let error_message = e.to_string();
+                                        if !error_message.starts_with(
+                                        "Module was compiled with incompatible Wasmtime version",
+                                    ) {
+                                        eprintln!("{}", error_message);
+                                        return;
+                                    }
+                                        let version = error_message.trim_start_matches("Module was compiled with incompatible Wasmtime version ").trim();
+                                        println!(
                                             "File {} was AOT compiled to '{}' with wasmtime version: {}",
-                                            file, target, version_number
-                                        ),
-                                        Err(e) => {
-                                            let error_message = e.to_string();
-                                            if !error_message.starts_with(
-                                                "Module was compiled with incompatible Wasmtime version",
-                                            ) {
-                                                eprintln!("{}", error_message);
-                                                return;
-                                            }
-                                            let version = error_message.trim_start_matches("Module was compiled with incompatible Wasmtime version ").trim();
-                                            println!(
-                                                "File {} was AOT compiled to '{}' with wasmtime version: {}",
-                                                file, target, version
-                                            );
-                                        }
-                                    };
-                                }
-                                Precompiled::Component => {
-                                    eprintln!("The file is an AOT compiled Wasmtime component")
-                                }
+                                            file, target, version
+                                        );
+                                    }
+                                };
+                            }
+                            w::Precompiled::Component => {
+                                eprintln!("The file is an AOT compiled Wasmtime component")
                             }
                         }
-                        None => {
-                            eprintln!(
-                                "Error - {} is not a valid AOT compiled Wasmtime module or component",
-                                file
-                            );
-                        }
-                    };
-                }
-                WasmtimeVersion::Lts => {
-                    if debug {
-                        println!(
-                            "Checking Wasmtime version used to compile with debug info enabled file: {} (LTS wasmtime)",
-                            file
-                        );
-                    } else {
-                        println!(
-                            "Checking Wasmtime version used to compile file: {} (LTS wasmtime)",
+                    }
+                    None => {
+                        eprintln!(
+                            "Error - {} is not a valid AOT compiled Wasmtime module or component",
                             file
                         );
                     }
-                    let bytes = std::fs::read(&file).unwrap();
-                    detect_and_deserialize_lts(&bytes, debug, &file);
                 }
-            }
+            );
         }
         Commands::ExperimentalBuildRuntime {
             wit,
@@ -566,38 +557,20 @@ fn main() {
 }
 
 /// Returns a new `Config` for the Wasmtime engine with additional settings for AOT compilation.
-fn get_config(debug: bool, minimal: bool, target: &SupportedTarget) -> Config {
-    let mut config = Config::new();
+fn get_config(wv: WasmtimeVersion, debug: bool, minimal: bool, target: &SupportedTarget) -> Config {
+    let mut config = Config::new(wv);
 
-    // Compile for the pulley64 target if specified
-    match target {
-        SupportedTarget::X86_64UnknownNone => {
-            config.target("x86_64-unknown-none").unwrap();
-            // Enable x86_float_abi_ok only for the latest Wasmtime version.
-            // Safety:
-            // We are using hyperlight cargo to build the guest which
-            // sets the Rust target to be compiled with the hard-float ABI manually via
-            // `-Zbuild-std` and a custom target JSON configuration
-            // See https://github.com/bytecodealliance/wasmtime/pull/11553
-            unsafe { config.x86_float_abi_ok(true) };
-        }
-        SupportedTarget::AArch64UnknownNone => {
-            config.target("aarch64-unknown-none").unwrap();
-        }
-        SupportedTarget::WasmtimePulley64 => {
-            config.target("pulley64").unwrap();
-        }
-    }
+    target.apply_wasmtime_config(&mut config);
 
     // Enable the default features for the Wasmtime engine.
     if debug {
-        config.debug_info(true);
-        config.cranelift_opt_level(OptLevel::None);
+        wv!(config.debug_info(true));
+        wv!(config.cranelift_opt_level(w::OptLevel::None));
     }
 
     if minimal {
-        config.generate_address_map(false);
-        config.native_unwind_info(false);
+        wv!(config.generate_address_map(false));
+        wv!(config.native_unwind_info(false));
     }
 
     config
@@ -617,11 +590,8 @@ fn get_aot_target(bytes: &[u8]) -> Result<SupportedTarget, String> {
 
     if let Ok(elf) = ElfFile64::<Endianness>::parse(bytes) {
         match elf.architecture() {
-            Architecture::X86_64 => Ok(SupportedTarget::X86_64UnknownNone),
-            Architecture::Aarch64 => Ok(SupportedTarget::AArch64UnknownNone),
-            Architecture::S390x => {
-                Err("Unsupported architecture S390x in AOT compiled file".to_string())
-            }
+            Architecture::X86_64 => Ok(SupportedTarget::X86_64UnknownHyperlight),
+            Architecture::Aarch64 => Ok(SupportedTarget::AArch64UnknownHyperlight),
             Architecture::Riscv64 => {
                 let e_flags = match elf.flags() {
                     FileFlags::Elf { e_flags, .. } => e_flags,

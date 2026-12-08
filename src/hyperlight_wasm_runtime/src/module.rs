@@ -146,7 +146,7 @@ fn init_wasm_runtime(function_call: FunctionCall) -> Result<ReturnValue> {
         }
     };
 
-    let hfd: hostfuncs::HostFunctionDetails = bytes.as_slice().try_into().map_err(|e| {
+    let hfd: hostfuncs::HostFunctionDetails = postcard::from_bytes(bytes).map_err(|e| {
         HyperlightGuestError::new(
             ErrorCode::GuestError,
             alloc::format!("Failed to parse host function details: {:?}", e),

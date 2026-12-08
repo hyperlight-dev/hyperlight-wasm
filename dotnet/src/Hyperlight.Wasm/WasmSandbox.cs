@@ -1,7 +1,6 @@
 // Copyright 2026 The Hyperlight Authors.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using Hyperlight.Component;
@@ -28,6 +27,9 @@ public sealed unsafe class WasmSandbox : IGuestCaller, IHostFunctionRegistry, ID
     private bool _running;
     private bool _disposed;
     private InterruptHandle? _cancelHandle;
+    // Native registrations can outlive the call that creates them.
+    private static readonly Native.HostCallback InvokeCallback = Invoke;
+    private static readonly Native.HostFinalizer ReleaseCallback = Release;
 
     /// <summary>
     /// Creates a sandbox with <paramref name="options"/>, or defaults if null.
@@ -37,7 +39,7 @@ public sealed unsafe class WasmSandbox : IGuestCaller, IHostFunctionRegistry, ID
     /// <exception cref="HyperlightException">No hypervisor is available, the runtime file cannot be read, or the settings are invalid.</exception>
     public WasmSandbox(string runtimePath, SandboxOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(runtimePath);
+        if (runtimePath is null) throw new ArgumentNullException(nameof(runtimePath));
         options ??= new SandboxOptions();
         var runtime = Encoding.UTF8.GetBytes(Path.GetFullPath(runtimePath));
         var config = Native.hlw_config_new();
@@ -47,12 +49,12 @@ public sealed unsafe class WasmSandbox : IGuestCaller, IHostFunctionRegistry, ID
             {
                 Native.hlw_config_scratch_size(config, checked((nuint)scratch));
             }
-            Set(config, options.H2GBufferSize, &Native.hlw_config_h2g_buffer_size);
-            Set(config, options.H2GPoolPages, &Native.hlw_config_h2g_pool_pages);
-            Set(config, options.H2GQueueSize, &Native.hlw_config_h2g_queue_size);
-            Set(config, options.G2HBufferSize, &Native.hlw_config_g2h_buffer_size);
-            Set(config, options.G2HPoolPages, &Native.hlw_config_g2h_pool_pages);
-            Set(config, options.G2HQueueSize, &Native.hlw_config_g2h_queue_size);
+            Set(config, options.H2GBufferSize, Native.hlw_config_h2g_buffer_size);
+            Set(config, options.H2GPoolPages, Native.hlw_config_h2g_pool_pages);
+            Set(config, options.H2GQueueSize, Native.hlw_config_h2g_queue_size);
+            Set(config, options.G2HBufferSize, Native.hlw_config_g2h_buffer_size);
+            Set(config, options.G2HPoolPages, Native.hlw_config_g2h_pool_pages);
+            Set(config, options.G2HQueueSize, Native.hlw_config_g2h_queue_size);
             fixed (byte* p = runtime)
             {
                 Native.Check(Native.hlw_config_runtime_file(config, p, (nuint)runtime.Length));
@@ -72,16 +74,19 @@ public sealed unsafe class WasmSandbox : IGuestCaller, IHostFunctionRegistry, ID
     /// the guest call, which then throws a <see cref="HyperlightException"/>
     /// with the exception as <see cref="Exception.InnerException"/>.
     /// </summary>
+    /// <remarks>On .NET Framework, host functions must not abort their executing thread.</remarks>
     /// <exception cref="HyperlightException">A component is already loaded, or the parameter count exceeds 32.</exception>
     public void Register(string function, int parameterCount, Func<byte[][], byte[]> implementation)
     {
-        ArgumentNullException.ThrowIfNull(function);
-        ArgumentNullException.ThrowIfNull(implementation);
-        ArgumentOutOfRangeException.ThrowIfNegative(parameterCount);
+        if (function is null) throw new ArgumentNullException(nameof(function));
+        if (implementation is null) throw new ArgumentNullException(nameof(implementation));
+        if (parameterCount < 0) throw new ArgumentOutOfRangeException(nameof(parameterCount), parameterCount, "The parameter count must be nonnegative.");
         var name = Encoding.UTF8.GetBytes(function);
         lock (_lock)
         {
             ThrowIfUnavailable();
+            var invoke = Marshal.GetFunctionPointerForDelegate(InvokeCallback);
+            var release = Marshal.GetFunctionPointerForDelegate(ReleaseCallback);
             // The native library frees this handle through Release, also when
             // registration fails.
             var env = GCHandle.ToIntPtr(GCHandle.Alloc(new HostFunction(implementation, _state)));
@@ -92,9 +97,9 @@ public sealed unsafe class WasmSandbox : IGuestCaller, IHostFunctionRegistry, ID
                     p,
                     (nuint)name.Length,
                     (nuint)parameterCount,
-                    &Invoke,
+                    invoke,
                     env,
-                    &Release));
+                    release));
             }
         }
     }
@@ -107,7 +112,7 @@ public sealed unsafe class WasmSandbox : IGuestCaller, IHostFunctionRegistry, ID
     /// </summary>
     public void Load(string path)
     {
-        ArgumentNullException.ThrowIfNull(path);
+        if (path is null) throw new ArgumentNullException(nameof(path));
         var bytes = Encoding.UTF8.GetBytes(Path.GetFullPath(path));
         lock (_lock)
         {
@@ -169,8 +174,8 @@ public sealed unsafe class WasmSandbox : IGuestCaller, IHostFunctionRegistry, ID
     /// <exception cref="HyperlightException">The call failed.</exception>
     public byte[] Call(string function, byte[][] args, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(function);
-        ArgumentNullException.ThrowIfNull(args);
+        if (function is null) throw new ArgumentNullException(nameof(function));
+        if (args is null) throw new ArgumentNullException(nameof(args));
         var name = Encoding.UTF8.GetBytes(function);
         var pins = new GCHandle[args.Length];
         var views = new Native.Bytes[args.Length];
@@ -258,7 +263,7 @@ public sealed unsafe class WasmSandbox : IGuestCaller, IHostFunctionRegistry, ID
     /// </summary>
     public void Restore(Snapshot snapshot)
     {
-        ArgumentNullException.ThrowIfNull(snapshot);
+        if (snapshot is null) throw new ArgumentNullException(nameof(snapshot));
         if (snapshot.Owner != this)
         {
             throw new ArgumentException("The snapshot comes from another sandbox.", nameof(snapshot));
@@ -303,7 +308,7 @@ public sealed unsafe class WasmSandbox : IGuestCaller, IHostFunctionRegistry, ID
     /// <summary>Throws if the sandbox is disposed or a host function calls into it.</summary>
     private void ThrowIfUnavailable()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_disposed) throw new ObjectDisposedException(GetType().FullName);
         if (_running)
         {
             throw new InvalidOperationException("A host function cannot use its own sandbox.");
@@ -338,7 +343,7 @@ public sealed unsafe class WasmSandbox : IGuestCaller, IHostFunctionRegistry, ID
         return new InterruptHandle(handle);
     }
 
-    private static void Set(nint config, ulong? value, delegate*<nint, nuint, void> setter)
+    private static void Set(nint config, ulong? value, Action<nint, nuint> setter)
     {
         if (value is { } v)
         {
@@ -346,7 +351,6 @@ public sealed unsafe class WasmSandbox : IGuestCaller, IHostFunctionRegistry, ID
         }
     }
 
-    [UnmanagedCallersOnly]
     private static nint Invoke(nint env, Native.Bytes* args, nuint nargs, nint result)
     {
         var function = (HostFunction)GCHandle.FromIntPtr(env).Target!;
@@ -373,7 +377,6 @@ public sealed unsafe class WasmSandbox : IGuestCaller, IHostFunctionRegistry, ID
         }
     }
 
-    [UnmanagedCallersOnly]
     private static void Release(nint env) => GCHandle.FromIntPtr(env).Free();
 
     /// <summary>State shared with host functions, which must not keep the sandbox alive.</summary>
