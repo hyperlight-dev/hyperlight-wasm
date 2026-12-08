@@ -89,9 +89,6 @@ macro_rules! wv {
     (latest, $($x:tt)*) => {
         wv!(@scoped [Latest wasmtime nonexhaustive], $($x)*)
     };
-    (lts, $($x:tt)*) => {
-        wv!(@scoped [Lts wasmtime_lts nonexhaustive], $($x)*)b
-    };
     ($($x:tt)*) => {
         wv!(@scoped [Lts wasmtime_lts Latest wasmtime], $($x)*)
     };
