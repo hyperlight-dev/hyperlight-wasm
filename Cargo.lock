@@ -207,7 +207,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "shlex",
- "syn 3.0.9",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2075,7 +2075,7 @@ dependencies = [
  "cargo_metadata",
  "clap",
  "hyperlight-wasm-runtime",
- "object 0.39.1",
+ "object 0.40.0",
  "tar",
  "wasmtime 36.0.18",
  "wasmtime 47.0.4",
