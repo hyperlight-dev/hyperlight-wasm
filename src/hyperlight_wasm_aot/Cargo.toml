@@ -27,7 +27,6 @@ hyperlight-wasm-runtime.workspace = true
 
 [build-dependencies]
 cargo_metadata = "0.23"
-cargo-util-schemas = "=0.15.0"
 tar = "0.4.46"
 
 [features]

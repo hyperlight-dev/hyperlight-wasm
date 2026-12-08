@@ -8,7 +8,6 @@ use std::path::PathBuf;
 use std::{env, fs};
 
 use cargo_metadata::MetadataCommand;
-use cargo_util_schemas::manifest::PackageName;
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
@@ -16,11 +15,10 @@ fn main() {
     let metadata = MetadataCommand::new()
         .exec()
         .expect("could not run cargo metadata");
-    let this_pkg_name = PackageName::new("hyperlight-wasm-aot").unwrap();
     let this_pkg_id = metadata
         .workspace_members
         .iter()
-        .find(|x| metadata[x].name == this_pkg_name)
+        .find(|x| *metadata[x].name == "hyperlight-wasm-aot")
         .unwrap();
     let this_pkg = &metadata.resolve.as_ref().unwrap()[this_pkg_id];
     let get_dep = |name| {
