@@ -5,21 +5,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Prerelease] - Unreleased
 
+## [v0.18.1] - 2026-12
+
+The 0.18.0 release was published accidentally, and its Cargo packages were yanked. Use 0.18.1 instead.
+
 ### Added
 
-* Support .NET Framework 4.7.2 on Windows x64 in `Hyperlight.Wasm`. Build applications with the .NET 8 SDK or later, C# 12, and `PlatformTarget=x64`.
+* Support .NET Framework 4.7.2 on Windows x64 in `Hyperlight.Wasm`. Build applications with the .NET 8 SDK or later, C# 12, and `PlatformTarget=x64`. (#591)
 
 ### Changed
 
-* Update Hyperlight dependencies to the `release/v0.20.0` branch. (#589)
+* Update Hyperlight dependencies to 0.20.0. (#589)
 * Raise the host minimum Rust version to 1.95. Use Rust 1.95 or later for host builds; repository builds use 1.99.1. (#589)
 * Map WIT `char` to `Hyperlight.Component.UnicodeScalar` instead of `System.Text.Rune` in C# bindings. Regenerate bindings and update callers to use `UnicodeScalar`; use its constructor and `Value` property to convert code points. (#589)
 * Build the LTS guest runtime with Rust 1.94.1 and the latest Wasmtime guest runtime with nightly-2026-12-08. Each has a pinned `rust-toolchain.toml`. Run `just ensure-guest-toolchains` to install both. Host `RUSTUP_TOOLCHAIN` settings do not override the guest compiler, including for `hyperlight-wasm-aot experimental-build-runtime`. (#565, #589)
-* Update non-LTS Wasmtime to 48.0.11. Use cargo-hyperlight main at `e4a9b347` for the upstream Hyperlight guest targets. Keep Hyperlight on `release/v0.20.0` and LTS Wasmtime on 36.0.24. (#565)
+* Update non-LTS Wasmtime to 48.0.11. Its guest runtime requires Rust nightly until Rust 1.101 is released in January 2027. Update LTS Wasmtime to 36.0.24. (#565, #592)
+* Use cargo-hyperlight 0.1.16 from crates.io instead of a Git revision.
+* Support the upstream `x86_64-unknown-hyperlight` and `aarch64-unknown-hyperlight` AOT targets when building with `cargo hyperlight` and the `wasmtime_latest` feature. (#581)
+* Build Rust component examples with Cargo and wit-bindgen instead of cargo-component. (#582)
+* Support .NET 8 and later in `Hyperlight.Wasm` and `Hyperlight.Wasm.Build`, including binding generation with the .NET 8 SDK and C# 12. (#586)
 
 ### Removed
 
 * Remove the `print_debug` Cargo feature. Remove it from dependency feature lists and build commands. For code that used core's `hyperlight_host::debug!`, use `tracing::debug!` instead. (#589)
+
+### Fixed
+
+* Fix Wasmtime version reporting when the AOT compiler runs outside the source checkout. (#579)
+* Fix AOT CLI identification of precompiled components, including those built for targets the CLI cannot load. (#595)
 
 ## [NuGet 0.17.1-preview] - Unreleased
 
@@ -126,7 +139,8 @@ This is a .NET-only patch. The native libraries, guest runtime and `hyperlight-w
 The Initial Hyperlight-wasm Release 🎉 
 
 
-[Prerelease]: <https://github.com/hyperlight-dev/hyperlight-wasm/compare/v0.17.0...HEAD>
+[Prerelease]: <https://github.com/hyperlight-dev/hyperlight-wasm/compare/v0.18.1...HEAD>
+[v0.18.1]: <https://github.com/hyperlight-dev/hyperlight-wasm/compare/v0.17.0...v0.18.1>
 [v0.17.0]: <https://github.com/hyperlight-dev/hyperlight-wasm/compare/v0.16.0...v0.17.0>
 [v0.16.0]: <https://github.com/hyperlight-dev/hyperlight-wasm/compare/v0.15.0...v0.16.0>
 [v0.15.0]: <https://github.com/hyperlight-dev/hyperlight-wasm/compare/v0.14.0...v0.15.0>

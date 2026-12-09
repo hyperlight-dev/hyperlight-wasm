@@ -4,7 +4,7 @@ exclude = [ "src/tests/rust_guests/rust_wasm_samples", "src/tests/rust_guests/co
 resolver = "2"
 
 [workspace.package]
-version = "0.17.0"
+version = "0.18.1"
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
@@ -13,14 +13,14 @@ repository = "https://github.com/hyperlight-dev/hyperlight-wasm"
 readme = "README.md"
 
 [workspace.dependencies]
-cargo-hyperlight = { version = "0.1.15", git = "https://github.com/hyperlight-dev/cargo-hyperlight", rev = "e4a9b347b056bc8e8132652a0eff8ddea6ccba09" }
-hyperlight-common = { version = "0.20.0", git = "https://github.com/hyperlight-dev/hyperlight", branch = "release/v0.20.0", default-features = false }
-hyperlight-component-macro = { version = "0.20.0", git = "https://github.com/hyperlight-dev/hyperlight", branch = "release/v0.20.0" }
-hyperlight-component-csharp = { version = "0.20.0", git = "https://github.com/hyperlight-dev/hyperlight", branch = "release/v0.20.0" }
-hyperlight-component-util = { version = "0.20.0", git = "https://github.com/hyperlight-dev/hyperlight", branch = "release/v0.20.0" }
-hyperlight-guest = { version = "0.20.0", git = "https://github.com/hyperlight-dev/hyperlight", branch = "release/v0.20.0" }
-hyperlight-guest-bin = { version = "0.20.0", git = "https://github.com/hyperlight-dev/hyperlight", branch = "release/v0.20.0" }
-hyperlight-host = { version = "0.20.0", git = "https://github.com/hyperlight-dev/hyperlight", branch = "release/v0.20.0", default-features = false }
-hyperlight-wasm-macro = { version = "0.17.0", path = "src/hyperlight_wasm_macro" }
-hyperlight-wasm-runtime = { version = "0.17.0", path = "src/hyperlight_wasm_runtime" }
+cargo-hyperlight = "0.1.16"
+hyperlight-common = { version = "0.20.0", default-features = false }
+hyperlight-component-macro = "0.20.0"
+hyperlight-component-csharp = "0.20.0"
+hyperlight-component-util = "0.20.0"
+hyperlight-guest = "0.20.0"
+hyperlight-guest-bin = "0.20.0"
+hyperlight-host = { version = "0.20.0", default-features = false }
+hyperlight-wasm-macro = { version = "0.18.1", path = "src/hyperlight_wasm_macro" }
+hyperlight-wasm-runtime = { version = "0.18.1", path = "src/hyperlight_wasm_runtime" }
 postcard = { version = "1.1.3", default-features = false, features = ["alloc"] }
