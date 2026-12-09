@@ -18,9 +18,7 @@ make-vendor-tar:
 
 wasm-tools-version := "1.235.0"
 wit-bindgen-version := "0.58.0"
-cargo-hyperlight-rev := "e4a9b347b056bc8e8132652a0eff8ddea6ccba09"
-cargo-hyperlight-commit := replace_regex(cargo-hyperlight-rev, "^(.{7}).*$", "$1")
-cargo-hyperlight-install := "cargo install --locked --force --git https://github.com/hyperlight-dev/cargo-hyperlight --rev " + cargo-hyperlight-rev + " cargo-hyperlight"
+cargo-hyperlight-version := "0.1.16"
 
 # Installs a crate unless `<command> --version` already reports the pinned version.
 [private]
@@ -29,9 +27,7 @@ ensure-tool crate version command:
 
 ensure-tools: (ensure-tool "wasm-tools" wasm-tools-version "wasm-tools") (ensure-tool "wit-bindgen-cli" wit-bindgen-version "wit-bindgen") ensure-cargo-hyperlight
 
-# Install the same cargo-hyperlight revision as the Rust build dependencies.
-ensure-cargo-hyperlight:
-    {{ if os() == "windows" { "if (-not ($(try { cargo hyperlight --version 2>$null } catch {}) -like '*(" + cargo-hyperlight-commit + " *')) { " + cargo-hyperlight-install + " }" } else { "cargo hyperlight --version 2>/dev/null | grep -qF '(" + cargo-hyperlight-commit + " ' || " + cargo-hyperlight-install } }}
+ensure-cargo-hyperlight: (ensure-tool "cargo-hyperlight" cargo-hyperlight-version "cargo hyperlight")
 
 # Install a guest compiler and components from its toolchain directory.
 ensure-guest-toolchain directory=".":

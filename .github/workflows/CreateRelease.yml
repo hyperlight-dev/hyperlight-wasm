@@ -3,7 +3,7 @@ name: Create a Release
 on:
   workflow_dispatch:
   push:
-    branches: [ release/**, main ]
+    branches: [ main ]
 
 permissions:
   contents: write
