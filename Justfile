@@ -127,10 +127,14 @@ clippy target=default-target: ensure-cargo-hyperlight ensure-guest-toolchains
 # There may be tests that we really want to ignore so we cant just use --ignored and run then we have to
 # specify the test name of the ignored tests that we want to run
 # Additionally, we have to run the tests with the function_call_metrics feature enabled separately
-# We exclude hyperlight-wasm-aot because it has both wasmtime versions as dependencies and no tests so we don't need to build both versions for testing
-test target=default-target features="":
+# AOT tests cover both Wasmtime versions independently of the host's runtime features.
+test target=default-target features="": (test-aot target)
     cargo test --workspace --exclude hyperlight-wasm-aot {{ if features =="" {''} else if features=="no-default-features" {"--no-default-features" } else {"--no-default-features -F " + features } }}  --profile={{ if target == "debug" {"dev"} else { target } }}
     cargo test --workspace --exclude hyperlight-wasm-aot test_metrics {{ if features =="" {''} else if features=="no-default-features" {"--no-default-features -F function_call_metrics" } else {"--no-default-features -F function_call_metrics," + features } }}  --profile={{ if target == "debug" {"dev"} else { target } }} -- --ignored 
+
+# Runs the standalone AOT CLI regression tests without a hypervisor.
+test-aot target=default-target:
+    cargo test --locked -p hyperlight-wasm-aot --profile={{ if target == "debug" {"dev"} else { target } }}
 
 set-env-command := if os() == "windows" { "$env:" } else { "export " }
 # Cargo launches test and example binaries through the runner in this variable.

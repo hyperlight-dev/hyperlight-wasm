@@ -19,7 +19,6 @@ wasmtime = { version = "48.0.11", default-features = false, features = ["craneli
 wasmtime_lts = { package = "wasmtime", version = "36.0.24", default-features = false, features = ["cranelift", "pulley", "runtime", "component-model"] }
 clap = { version = "4.6", features = ["derive"] }
 object = { version = "0.39.1", default-features = false, features = ["read_core", "elf"] }
-rustc_version = "0.4.1"
 
 cargo-hyperlight.workspace = true
 tar = "0.4.46"
@@ -28,8 +27,12 @@ hyperlight-wasm-runtime.workspace = true
 
 [build-dependencies]
 cargo_metadata = "0.23"
-cargo-util-schemas = "=0.15.0"
 tar = "0.4.46"
 
 [features]
 gdb = ["wasmtime/debug-builtins", "wasmtime_lts/debug-builtins"]
+
+[dev-dependencies]
+cargo_metadata = "0.23"
+tempfile = "3"
+wat = "1"
