@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [v0.18.1] - 2026-12
 
+The 0.18.0 release was published accidentally, and its Cargo packages were yanked. Use 0.18.1 instead.
+
 ### Added
 
 * Support .NET Framework 4.7.2 on Windows x64 in `Hyperlight.Wasm`. Build applications with the .NET 8 SDK or later, C# 12, and `PlatformTarget=x64`. (#591)
@@ -30,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 * Fix Wasmtime version reporting when the AOT compiler runs outside the source checkout. (#579)
+* Fix AOT CLI identification of precompiled components, including those built for targets the CLI cannot load. (#595)
 
 ## [NuGet 0.17.1-preview] - Unreleased
 
