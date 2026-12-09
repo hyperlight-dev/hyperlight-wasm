@@ -84,6 +84,18 @@ pub fn get_wasmtime_version() -> &'static str {
 mod tests {
     use std::env;
 
+    #[cfg(not(feature = "wasmtime_latest"))]
+    #[test]
+    fn test_lts_runtime_uses_stable_rust() {
+        let compiler = b"rustc version 1.94.1 ";
+        assert!(
+            super::sandbox::WASM_RUNTIME
+                .windows(compiler.len())
+                .any(|bytes| bytes == compiler),
+            "the LTS guest runtime must be built with Rust 1.94.1"
+        );
+    }
+
     // Test that the build info is correct
     #[test]
     fn test_build_info() {
