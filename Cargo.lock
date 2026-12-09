@@ -2074,7 +2074,7 @@ dependencies = [
  "cargo_metadata",
  "clap",
  "hyperlight-wasm-runtime",
- "object 0.39.1",
+ "object 0.40.0",
  "rustc_version",
  "tar",
  "wasmtime 36.0.24",

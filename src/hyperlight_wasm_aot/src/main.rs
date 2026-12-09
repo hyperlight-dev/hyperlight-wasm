@@ -594,7 +594,7 @@ fn get_aot_target(bytes: &[u8]) -> Result<SupportedTarget, String> {
             Architecture::Aarch64 => Ok(SupportedTarget::AArch64UnknownHyperlight),
             Architecture::Riscv64 => {
                 let e_flags = match elf.flags() {
-                    FileFlags::Elf { e_flags, .. } => e_flags,
+                    FileFlags::Elf { e_flags, .. } => e_flags.0,
                     _ => return Err("Unsupported file format in AOT compiled file".to_string()),
                 };
 
@@ -614,5 +614,45 @@ fn get_aot_target(bytes: &[u8]) -> Result<SupportedTarget, String> {
         }
     } else {
         Err("Failed to parse AOT compiled file as ELF".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pulley_aot(version: WasmtimeVersion) -> Vec<u8> {
+        let config = get_config(version, false, false, &SupportedTarget::WasmtimePulley64);
+        let mut engine = wvwv!(config, w::Engine::new(&config).unwrap());
+        wv!(
+            engine,
+            engine.precompile_module(b"\0asm\x01\0\0\0").unwrap()
+        )
+    }
+
+    #[test]
+    fn detects_pulley64_aot_target() {
+        for version in [WasmtimeVersion::Lts, WasmtimeVersion::Latest] {
+            assert!(matches!(
+                get_aot_target(&pulley_aot(version)),
+                Ok(SupportedTarget::WasmtimePulley64)
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_riscv_aot_without_pulley64_flag() {
+        for version in [WasmtimeVersion::Lts, WasmtimeVersion::Latest] {
+            let mut bytes = pulley_aot(version);
+            for (flags, expected) in [
+                (1u32 << 2, "pulley32 artifacts are not supported"),
+                (0, "missing expected e_flags"),
+            ] {
+                // ELF64 stores its 32-bit e_flags field at byte 48.
+                bytes[48..52].copy_from_slice(&flags.to_le_bytes());
+                let error = get_aot_target(&bytes).unwrap_err();
+                assert!(error.contains(expected), "{error}");
+            }
+        }
     }
 }
