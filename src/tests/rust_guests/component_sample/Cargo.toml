@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies]
 wit-bindgen-rt = { version = "0.44.0", features = ["bitflags"] }
-wit-bindgen = { version = "0.63.0" }
+wit-bindgen = { version = "0.64.0" }
 
 [lib]
 crate-type = ["cdylib"]
