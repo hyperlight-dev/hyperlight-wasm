@@ -22,7 +22,7 @@ Framework applications need Windows x64. Use an SDK-style project with these pro
 </PropertyGroup>
 ```
 
-Use the development package pair for Framework support.
+Use version 0.18.0-preview or later of both packages for Framework support.
 The package copies its Windows native library beside the application.
 The build task runs on .NET 8 or later, including when targeting Framework.
 
@@ -48,8 +48,8 @@ Framework applications target the 4.7.2 reference assemblies and run on the inst
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Hyperlight.Wasm" Version="0.17.1-preview" />
-  <PackageReference Include="Hyperlight.Wasm.Build" Version="0.17.1-preview" />
+  <PackageReference Include="Hyperlight.Wasm" Version="0.18.0-preview" />
+  <PackageReference Include="Hyperlight.Wasm.Build" Version="0.18.0-preview" />
   <HyperlightWit Include="wit/example.wit" World="example" />
 </ItemGroup>
 ```
@@ -82,11 +82,12 @@ A component needs a guest runtime built for its WIT world, because the runtime's
 | --- | --- | --- |
 | `0.17.0-preview` | 10 | `0.17.0` |
 | `0.17.1-preview` | 8 | `0.17.0` |
+| `0.18.0-preview` | 8 | `0.18.0` |
 
-Both steps use `hyperlight-wasm-aot`, which needs rustup and clang. Its runtime build is experimental and uses the runtime's pinned Rust toolchain. For either package version above, install version 0.17.0, not 0.17.1:
+Both steps use `hyperlight-wasm-aot`, which needs rustup and clang. Its runtime build is experimental and uses the runtime's pinned Rust toolchain. Install the AOT version in the table for your package version. For 0.18.0-preview:
 
 ```sh
-cargo install --locked hyperlight-wasm-aot --version 0.17.0
+cargo install --locked hyperlight-wasm-aot --version 0.18.0
 ```
 
 For development packages, the `dev-latest` release notes give the commands that install it from their commit. The `repository` element of a package's `.nuspec` also holds its commit.

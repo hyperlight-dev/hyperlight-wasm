@@ -2030,7 +2030,7 @@ dependencies = [
 
 [[package]]
 name = "hyperlight-wasm"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -2079,7 +2079,7 @@ dependencies = [
 
 [[package]]
 name = "hyperlight-wasm-aot"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "cargo-hyperlight",
  "cargo-util-schemas",
@@ -2095,7 +2095,7 @@ dependencies = [
 
 [[package]]
 name = "hyperlight-wasm-capi"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "examples_common",
  "hyperlight-wasm",
@@ -2103,14 +2103,14 @@ dependencies = [
 
 [[package]]
 name = "hyperlight-wasm-csharp-bindgen"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "hyperlight-component-csharp",
 ]
 
 [[package]]
 name = "hyperlight-wasm-macro"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "hyperlight-component-util",
  "itertools 0.15.0",
@@ -2121,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "hyperlight-wasm-runtime"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "blake3",
  "bytes",
