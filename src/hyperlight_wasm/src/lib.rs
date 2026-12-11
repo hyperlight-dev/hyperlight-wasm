@@ -35,13 +35,12 @@ pub use sandbox::wasm_sandbox::WasmSandbox;
 
 // Re-export types from hyperlight-host so consumers don't need to depend on it directly
 
-/// The container to store the value of a single parameter to a guest
-/// function.
-pub type ParameterValue = hyperlight_host::func::ParameterValue;
-/// The container to store the return value from a guest function call.
-pub type ReturnValue = hyperlight_host::func::ReturnValue;
-/// The type of the return value from a guest function call.
-pub type ReturnType = hyperlight_host::func::ReturnType;
+/// A value passed to or returned from a guest or host function.
+pub type Value = hyperlight_host::func::Value;
+/// The values passed to or returned from a guest or host function, in order.
+pub type Values = hyperlight_host::func::Values;
+/// The type of a [`Value`].
+pub type ValueType = hyperlight_host::func::ValueType;
 /// The Result of a function call
 pub type Result<T> = hyperlight_host::Result<T>;
 
@@ -49,12 +48,10 @@ pub type Result<T> = hyperlight_host::Result<T>;
 pub use hyperlight_host::HyperlightError;
 /// A host function that can be registered with a sandbox
 pub use hyperlight_host::func::HostFunction;
-/// Trait bound for parameter tuples passed to guest/host functions
-pub use hyperlight_host::func::ParameterTuple;
 /// Trait for types that can register host functions
 pub use hyperlight_host::func::Registerable;
-/// Trait bound for return types from guest/host functions
-pub use hyperlight_host::func::SupportedReturnType;
+/// Trait bound for the parameters and results of guest/host functions
+pub use hyperlight_host::func::ValueTuple;
 /// Handle for interrupting guest execution
 pub use hyperlight_host::hypervisor::InterruptHandle;
 /// Check if there is a hypervisor present

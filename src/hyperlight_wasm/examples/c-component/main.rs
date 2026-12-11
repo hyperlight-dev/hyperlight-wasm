@@ -56,7 +56,7 @@ fn main() {
     let mod_path = get_wasm_module_path("runcomponent.aot").unwrap();
     let sb = sb.load_module(mod_path).unwrap();
 
-    let mut wrapped = bindings::RuncomponentSandbox { sb, rt };
+    let mut wrapped = bindings::RuncomponentSandbox::new(sb, rt);
     let instance = bindings::example::runcomponent::RuncomponentExports::guest(&mut wrapped);
     let echo = instance.echo("Hello World!".to_string()).unwrap();
     println!("{}", echo);

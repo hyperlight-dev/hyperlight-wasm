@@ -19,10 +19,9 @@ use alloc::{format, vec};
 use core::ops::{Deref, DerefMut};
 
 use hyperlight_common::flatbuffer_wrappers::function_call::FunctionCall;
-use hyperlight_common::flatbuffer_wrappers::function_types::{
-    ParameterType, ParameterValue, ReturnType, ReturnValue,
-};
+use hyperlight_common::flatbuffer_wrappers::function_types::{Value, ValueType, Values};
 use hyperlight_common::flatbuffer_wrappers::guest_error::ErrorCode;
+use hyperlight_common::func::ValueTuple;
 use hyperlight_guest::error::{HyperlightGuestError, Result};
 use hyperlight_guest_bin::guest_function::definition::GuestFunctionDefinition;
 use hyperlight_guest_bin::guest_function::register::register_function;
@@ -43,7 +42,7 @@ static CUR_INSTANCE: Mutex<Option<wasmtime::Instance>> = Mutex::new(None);
 
 #[no_mangle]
 #[instrument(skip_all, level = "Info")]
-pub fn guest_dispatch_function(function_call: FunctionCall) -> Result<ReturnValue> {
+pub fn guest_dispatch_function(function_call: FunctionCall) -> Result<Values> {
     let mut store = CUR_STORE.lock();
     let store = store.deref_mut().as_mut().ok_or(HyperlightGuestError::new(
         ErrorCode::GuestError,
@@ -70,32 +69,39 @@ pub fn guest_dispatch_function(function_call: FunctionCall) -> Result<ReturnValu
         ))?;
 
     let mut w_params = vec![];
-    for f_param in (function_call.parameters)
-        .as_ref()
-        .unwrap_or(&vec![])
-        .iter()
-    {
+
+    for f_param in function_call.parameters.iter() {
         w_params.push(marshal::hl_param_to_val(
             &mut *store,
             |ctx, name| instance.get_export(ctx, name),
             f_param,
         )?);
     }
-    let is_void = ReturnType::Void == function_call.expected_return_type;
-    let n_results = if is_void { 0 } else { 1 };
-    let mut results = vec![Val::I32(0); n_results];
+
+    let return_type = match function_call.return_types.as_slice() {
+        [] => None,
+        [return_type] => Some(*return_type),
+        return_types => {
+            return Err(HyperlightGuestError::new(
+                ErrorCode::GuestError,
+                format!("Wasm functions return at most one value, not {return_types:?}"),
+            ))
+        }
+    };
+
+    let mut results = vec![Val::I32(0); usize::from(return_type.is_some())];
     func.call(&mut *store, &w_params, &mut results)
         .map_err(map_wasmtime_error)?;
     marshal::val_to_hl_result(
         &mut *store,
         |ctx, name| instance.get_export(ctx, name),
-        function_call.expected_return_type,
+        return_type,
         &results,
     )
 }
 
 #[instrument(skip_all, level = "Info")]
-fn init_wasm_runtime(function_call: FunctionCall) -> Result<ReturnValue> {
+fn init_wasm_runtime(function_call: FunctionCall) -> Result<Values> {
     let mut config = Config::new();
     // Enable x86_float_abi_ok only for the latest Wasmtime native x86 target.
     // Safety:
@@ -123,15 +129,8 @@ fn init_wasm_runtime(function_call: FunctionCall) -> Result<ReturnValue> {
     wasip1::register_handlers(&mut linker)?;
 
     // Parse host function details pushed by the host as a parameter
-    let params = function_call.parameters.as_ref().ok_or_else(|| {
-        HyperlightGuestError::new(
-            ErrorCode::GuestFunctionParameterTypeMismatch,
-            "InitWasmRuntime: missing parameters".to_string(),
-        )
-    })?;
-
-    let bytes = match params.first() {
-        Some(ParameterValue::VecBytes(ref b)) => b,
+    let bytes = match function_call.parameters.first() {
+        Some(Value::VecBytes(ref b)) => b,
         Some(_) => {
             return Err(HyperlightGuestError::new(
                 ErrorCode::GuestFunctionParameterTypeMismatch,
@@ -171,18 +170,14 @@ fn init_wasm_runtime(function_call: FunctionCall) -> Result<ReturnValue> {
 
     *CUR_ENGINE.lock() = Some(engine);
     *CUR_LINKER.lock() = Some(linker);
-    Ok(ReturnValue::Int(0))
+    Ok(0i32.into_value())
 }
 
 #[instrument(skip_all, level = "Info")]
-fn load_wasm_module(function_call: FunctionCall) -> Result<ReturnValue> {
-    if let (
-        ParameterValue::VecBytes(ref wasm_bytes),
-        ParameterValue::Int(ref _len),
-        Some(ref engine),
-    ) = (
-        &function_call.parameters.as_ref().unwrap()[0],
-        &function_call.parameters.as_ref().unwrap()[1],
+fn load_wasm_module(function_call: FunctionCall) -> Result<Values> {
+    if let (Value::VecBytes(ref wasm_bytes), Value::Int(ref _len), Some(ref engine)) = (
+        &function_call.parameters[0],
+        &function_call.parameters[1],
         &*CUR_ENGINE.lock(),
     ) {
         let linker = CUR_LINKER.lock();
@@ -201,7 +196,7 @@ fn load_wasm_module(function_call: FunctionCall) -> Result<ReturnValue> {
         *CUR_MODULE.lock() = Some(module);
         *CUR_STORE.lock() = Some(store);
         *CUR_INSTANCE.lock() = Some(instance);
-        Ok(ReturnValue::Int(0))
+        Ok(0i32.into_value())
     } else {
         Err(HyperlightGuestError::new(
             ErrorCode::GuestFunctionParameterTypeMismatch,
@@ -211,10 +206,10 @@ fn load_wasm_module(function_call: FunctionCall) -> Result<ReturnValue> {
 }
 
 #[instrument(skip_all, level = "Info")]
-fn load_wasm_module_phys(function_call: FunctionCall) -> Result<ReturnValue> {
-    if let (ParameterValue::ULong(ref phys), ParameterValue::ULong(ref len), Some(ref engine)) = (
-        &function_call.parameters.as_ref().unwrap()[0],
-        &function_call.parameters.as_ref().unwrap()[1],
+fn load_wasm_module_phys(function_call: FunctionCall) -> Result<Values> {
+    if let (Value::ULong(ref phys), Value::ULong(ref len), Some(ref engine)) = (
+        &function_call.parameters[0],
+        &function_call.parameters[1],
         &*CUR_ENGINE.lock(),
     ) {
         let linker = CUR_LINKER.lock();
@@ -235,7 +230,7 @@ fn load_wasm_module_phys(function_call: FunctionCall) -> Result<ReturnValue> {
         *CUR_MODULE.lock() = Some(module);
         *CUR_STORE.lock() = Some(store);
         *CUR_INSTANCE.lock() = Some(instance);
-        Ok(ReturnValue::Void(()))
+        Ok(().into_value())
     } else {
         Err(HyperlightGuestError::new(
             ErrorCode::GuestFunctionParameterTypeMismatch,
@@ -250,28 +245,28 @@ fn load_wasm_module_phys(function_call: FunctionCall) -> Result<ReturnValue> {
 pub extern "C" fn hyperlight_main() {
     register_function(GuestFunctionDefinition::new(
         "PrintOutput".to_string(),
-        vec![ParameterType::String],
-        ReturnType::Int,
+        vec![ValueType::String],
+        vec![ValueType::Int],
         print_output_with_host_print,
     ));
 
     register_function(GuestFunctionDefinition::new(
         "InitWasmRuntime".to_string(),
-        vec![ParameterType::VecBytes],
-        ReturnType::Int,
+        vec![ValueType::VecBytes],
+        vec![ValueType::Int],
         init_wasm_runtime,
     ));
 
     register_function(GuestFunctionDefinition::new(
         "LoadWasmModule".to_string(),
-        vec![ParameterType::VecBytes, ParameterType::Int],
-        ReturnType::Int,
+        vec![ValueType::VecBytes, ValueType::Int],
+        vec![ValueType::Int],
         load_wasm_module,
     ));
     register_function(GuestFunctionDefinition::new(
         "LoadWasmModulePhys".to_string(),
-        vec![ParameterType::ULong, ParameterType::ULong],
-        ReturnType::Void,
+        vec![ValueType::ULong, ValueType::ULong],
+        vec![],
         load_wasm_module_phys,
     ));
 }

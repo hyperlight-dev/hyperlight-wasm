@@ -910,28 +910,26 @@ mod tests {
                 .build()?;
             let rt = bindings::register_host_functions(&mut proto, State)?;
             let sb = proto.load_runtime()?.load_module(&module)?;
-            let mut wrapped = bindings::ExampleSandbox { sb, rt };
+            let mut wrapped = bindings::ExampleSandbox::new(sb, rt);
             assert_eq!(ExampleExports::adder(&mut wrapped).add(1, 2)?, 3);
             let digest = wrapped
                 .sb
-                .snapshot()?
+                .with_sync(|sb| sb.snapshot())?
                 .save(directory.path(), &OciTag::new("component")?)?;
             drop(wrapped);
 
             let snapshot = Snapshot::<LoadedWasmSandbox>::checked_load(directory.path(), digest)?;
             let mut builder = SandboxBuilder::from_snapshot(snapshot);
             let rt = bindings::register_host_functions(&mut builder, State)?;
-            let mut wrapped = bindings::ExampleSandbox {
-                sb: builder.build()?,
-                rt,
-            };
+            let mut wrapped = bindings::ExampleSandbox::new(builder.build()?, rt);
             assert_eq!(
                 ExampleExports::adder(&mut wrapped).call_host("Restored".to_owned())?,
                 "Restored from component and the host!"
             );
 
-            let sb = wrapped.sb.unload_module()?.load_module(&module)?;
-            let mut wrapped = bindings::ExampleSandbox { sb, rt: wrapped.rt };
+            let (sb, rt) = wrapped.into_parts();
+            let sb = sb.unload_module()?.load_module(&module)?;
+            let mut wrapped = bindings::ExampleSandbox::new(sb, rt);
             assert_eq!(ExampleExports::adder(&mut wrapped).add(4, 3)?, 7);
             Ok(())
         }
@@ -960,10 +958,7 @@ mod tests {
             let snapshot = Snapshot::<LoadedWasmSandbox>::checked_load(directory.path(), digest)?;
             let mut builder = SandboxBuilder::from_snapshot(snapshot);
             let rt = bindings::register_host_functions(&mut builder, State)?;
-            let mut wrapped = bindings::ExampleSandbox {
-                sb: builder.build()?,
-                rt,
-            };
+            let mut wrapped = bindings::ExampleSandbox::new(builder.build()?, rt);
             assert_eq!(ExampleExports::adder(&mut wrapped).add(1, 2)?, 3);
             Ok(())
         }

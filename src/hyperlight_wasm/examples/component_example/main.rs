@@ -60,7 +60,7 @@ fn main() {
     let mod_path = get_wasm_module_path("component_sample.aot").unwrap();
     let sb = sb.load_module(mod_path).unwrap();
 
-    let mut wrapped = bindings::ExampleSandbox { sb, rt };
+    let mut wrapped = bindings::ExampleSandbox::new(sb, rt);
 
     let instance = bindings::component_sample::example::ExampleExports::adder(&mut wrapped);
     let result = instance.add(1, 2).unwrap();

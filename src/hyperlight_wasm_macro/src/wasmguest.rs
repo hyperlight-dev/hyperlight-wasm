@@ -64,7 +64,7 @@ fn emit_import_extern_decl<'b>(
                     let id = kebab_to_var(p.name.name);
                     let pd = quote! { #id };
                     let pu = emit_hl_marshal_param(s, id, &p.ty);
-                    (pd, quote! { ::hyperlight_common::flatbuffer_wrappers::function_types::ParameterValue::VecBytes(#pu) })
+                    (pd, quote! { ::hyperlight_common::flatbuffer_wrappers::function_types::Value::VecBytes(#pu) })
                 })
                 .unzip::<_, _, Vec<_>, Vec<_>>();
             let ret = format_ident!("ret");
@@ -83,11 +83,13 @@ fn emit_import_extern_decl<'b>(
             };
             quote! {
                 #li.func_wrap::<_, (#(#pts,)*), #rt>(#edkn, |_, (#(#pds,)*)| {
-                    let #ret = call_host_function::<Vec<u8>>(
+                    let #ret = ::hyperlight_guest_bin::host_comm::call_host_function(
                         #fname,
-                        ::core::option::Option::Some(vec![#(#pus,)*]),
-                        ::hyperlight_common::flatbuffer_wrappers::function_types::ReturnType::VecBytes,
-                    ).unwrap();
+                        ::hyperlight_common::flatbuffer_wrappers::function_types::Values::from_vec(::alloc::vec![#(#pus,)*]),
+                        <::alloc::vec::Vec<u8> as ::hyperlight_common::func::ValueTuple>::TYPES,
+                    )
+                    .and_then(|values| ::core::result::Result::Ok(<::alloc::vec::Vec<u8> as ::hyperlight_common::func::ValueTuple>::from_value(values)?))
+                    .unwrap();
                     ::core::result::Result::Ok(#ur)
                 }).unwrap();
             }
@@ -146,7 +148,7 @@ fn emit_export_extern_decl<'b>(
                 }
             };
             let nlit = ed.kebab_name;
-            let pts = ft.params.iter().map(|_| quote! { ::hyperlight_common::flatbuffer_wrappers::function_types::ParameterType::VecBytes }).collect::<Vec<_>>();
+            let pts = ft.params.iter().map(|_| quote! { ::hyperlight_common::flatbuffer_wrappers::function_types::ValueType::VecBytes }).collect::<Vec<_>>();
             let pwts = ft
                 .params
                 .iter()
@@ -155,7 +157,7 @@ fn emit_export_extern_decl<'b>(
             let (pds, pus) = ft.params.iter().enumerate()
                 .map(|(i, p)| {
                     let id = kebab_to_var(p.name.name);
-                    let pd = quote! { let ::hyperlight_common::flatbuffer_wrappers::function_types::ParameterValue::VecBytes(#id) = &fc.parameters.as_ref().unwrap()[#i] else { panic!("invariant violation: host passed non-VecBytes core hyperlight argument"); }; };
+                    let pd = quote! { let ::hyperlight_common::flatbuffer_wrappers::function_types::Value::VecBytes(#id) = &fc.parameters[#i] else { panic!("invariant violation: host passed non-VecBytes core hyperlight argument"); }; };
                     let pu = emit_hl_unmarshal_param(s, id, &p.ty);
                     (pd, pu)
                 })
@@ -166,7 +168,7 @@ fn emit_export_extern_decl<'b>(
             let (function_call, ret) = emit_wasm_function_call(s, &ft.result, pwts, pus);
             let marshal_result = emit_hl_marshal_result(s, ret.clone(), &ft.result);
             quote! {
-                fn #n(fc: ::hyperlight_common::flatbuffer_wrappers::function_call::FunctionCall) -> ::hyperlight_guest::error::Result<::hyperlight_common::flatbuffer_wrappers::function_types::ReturnValue> {
+                fn #n(fc: ::hyperlight_common::flatbuffer_wrappers::function_call::FunctionCall) -> ::hyperlight_guest::error::Result<::hyperlight_common::flatbuffer_wrappers::function_types::Values> {
                     #(#pds)*
                     let mut store = CUR_STORE.lock(); let mut store = store.as_mut().unwrap();
                     let instance = CUR_INSTANCE.lock(); let mut instance = instance.unwrap();
@@ -174,13 +176,13 @@ fn emit_export_extern_decl<'b>(
                     #(#get_instance;)*
                     let func_idx = instance.get_export_index(&mut *store, instance_idx.as_ref(), #nlit).unwrap();
                     #function_call
-                    ::core::result::Result::Ok(::hyperlight_common::flatbuffer_wrappers::function_types::ReturnValue::VecBytes(#marshal_result))
+                    ::core::result::Result::Ok(<::alloc::vec::Vec<u8> as ::hyperlight_common::func::ValueTuple>::into_value(#marshal_result))
                 }
                 ::hyperlight_guest_bin::guest_function::register::register_function(
                     ::hyperlight_guest_bin::guest_function::definition::GuestFunctionDefinition::new(
                         #fname.to_string(),
                         ::alloc::vec![#(#pts),*],
-                        ::hyperlight_common::flatbuffer_wrappers::function_types::ReturnType::VecBytes,
+                        ::alloc::vec![::hyperlight_common::flatbuffer_wrappers::function_types::ValueType::VecBytes],
                         #n
                     )
                 );

@@ -17,7 +17,7 @@ limitations under the License.
 use std::fmt::Debug;
 use std::sync::Arc;
 
-use hyperlight_host::func::{ParameterTuple, SupportedReturnType};
+use hyperlight_host::func::ValueTuple;
 use hyperlight_host::hypervisor::InterruptHandle;
 use hyperlight_host::sandbox::{Callable, SandboxStatus};
 use hyperlight_host::{Result, Sandbox, log_then_return, new_error};
@@ -67,10 +67,10 @@ impl LoadedWasmSandbox {
     /// from guest panics, memory violations, etc.), and the sandbox is marked
     /// as poisoned. This method then returns `PoisonedSandbox` on subsequent
     /// calls until the sandbox is recovered.
-    pub fn call_guest_function<Output: SupportedReturnType>(
+    pub fn call_guest_function<Output: ValueTuple>(
         &mut self,
         fn_name: &str,
-        params: impl ParameterTuple,
+        params: impl ValueTuple,
     ) -> Result<Output> {
         match &mut self.inner {
             Some(inner) => inner.call(fn_name, params),
@@ -216,10 +216,10 @@ impl LoadedWasmSandbox {
 }
 
 impl Callable for LoadedWasmSandbox {
-    fn call<Output: SupportedReturnType>(
+    fn call<Output: ValueTuple>(
         &mut self,
         func_name: &str,
-        args: impl ParameterTuple,
+        args: impl ValueTuple,
     ) -> Result<Output> {
         self.call_guest_function(func_name, args)
     }

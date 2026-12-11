@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 use hyperlight_common::flatbuffer_wrappers::host_function_definition::HostFunctionDefinition;
 use hyperlight_common::flatbuffer_wrappers::host_function_details::HostFunctionDetails;
-use hyperlight_host::func::{HostFunction, ParameterTuple, Registerable, SupportedReturnType};
+use hyperlight_host::func::{HostFunction, Registerable, ValueTuple};
 use hyperlight_host::sandbox::config::SandboxConfiguration;
 use hyperlight_host::{GuestBinary, Result, UninitializedSandbox, new_error};
 
@@ -43,7 +43,7 @@ pub struct ProtoWasmSandbox {
 }
 
 impl Registerable for ProtoWasmSandbox {
-    fn register_host_function<Args: ParameterTuple, Output: SupportedReturnType>(
+    fn register_host_function<Args: ValueTuple, Output: ValueTuple>(
         &mut self,
         name: &str,
         hf: impl Into<HostFunction<Output, Args>>,
@@ -57,11 +57,7 @@ impl Registerable for ProtoWasmSandbox {
         // matching hyperlight-core's FunctionRegistry behavior.
         self.host_function_definitions.insert(
             name.to_string(),
-            HostFunctionDefinition {
-                function_name: name.to_string(),
-                parameter_types: Some(Args::TYPE.to_vec()),
-                return_type: Output::TYPE,
-            },
+            HostFunctionDefinition::new(name.to_string(), Args::TYPES, Output::TYPES),
         );
         Ok(())
     }
@@ -138,7 +134,7 @@ impl ProtoWasmSandbox {
     /// Register the given host function `host_func` with `self` under
     /// the given `name`. Return `Ok` if the registration succeeded, and a
     /// descriptive `Err` otherwise.
-    pub fn register<Args: ParameterTuple, Output: SupportedReturnType>(
+    pub fn register<Args: ValueTuple, Output: ValueTuple>(
         &mut self,
         name: impl AsRef<str>,
         host_func: impl Into<HostFunction<Output, Args>>,

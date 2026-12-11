@@ -16,18 +16,15 @@ limitations under the License.
 
 use alloc::string::ToString;
 use alloc::vec;
-use alloc::vec::Vec;
 use core::result::Result::*;
 
 use hyperlight_common::flatbuffer_wrappers::function_call::FunctionCall;
-use hyperlight_common::flatbuffer_wrappers::function_types::{
-    ParameterType, ParameterValue, ReturnType, ReturnValue,
-};
+use hyperlight_common::flatbuffer_wrappers::function_types::{Value, ValueType, Values};
 use hyperlight_common::flatbuffer_wrappers::guest_error::ErrorCode;
+use hyperlight_common::func::ValueTuple;
 use hyperlight_guest::error::{HyperlightGuestError, Result};
 use hyperlight_guest_bin::guest_function::definition::GuestFunctionDefinition;
 use hyperlight_guest_bin::guest_function::register::register_function;
-use hyperlight_guest_bin::host_comm::call_host_function;
 use spin::Mutex;
 use tracing::instrument;
 use wasmtime::component::{Component, Instance, Linker};
@@ -44,8 +41,8 @@ hyperlight_wasm_macro::wasm_guest_bindgen!();
 
 // dummy for compatibility with the module loading approach
 #[instrument(skip_all, level = "Info")]
-fn init_wasm_runtime(_function_call: FunctionCall) -> Result<ReturnValue> {
-    Ok(ReturnValue::Int(0))
+fn init_wasm_runtime(_function_call: FunctionCall) -> Result<Values> {
+    Ok(0i32.into_value())
 }
 
 #[instrument(skip_all, level = "Info")]
@@ -62,20 +59,16 @@ fn load_component_common(engine: &Engine, component: Component) -> Result<()> {
 }
 
 #[instrument(skip_all, level = "Info")]
-fn load_wasm_module(function_call: FunctionCall) -> Result<ReturnValue> {
-    if let (
-        ParameterValue::VecBytes(ref wasm_bytes),
-        ParameterValue::Int(ref _len),
-        Some(ref engine),
-    ) = (
-        &function_call.parameters.as_ref().unwrap()[0],
-        &function_call.parameters.as_ref().unwrap()[1],
+fn load_wasm_module(function_call: FunctionCall) -> Result<Values> {
+    if let (Value::VecBytes(ref wasm_bytes), Value::Int(ref _len), Some(ref engine)) = (
+        &function_call.parameters[0],
+        &function_call.parameters[1],
         &*CUR_ENGINE.lock(),
     ) {
         let component =
             unsafe { Component::deserialize(engine, wasm_bytes).map_err(map_wasmtime_error)? };
         load_component_common(engine, component)?;
-        Ok(ReturnValue::Int(0))
+        Ok(0i32.into_value())
     } else {
         Err(HyperlightGuestError::new(
             ErrorCode::GuestFunctionParameterTypeMismatch,
@@ -85,10 +78,10 @@ fn load_wasm_module(function_call: FunctionCall) -> Result<ReturnValue> {
 }
 
 #[instrument(skip_all, level = "Info")]
-fn load_wasm_module_phys(function_call: FunctionCall) -> Result<ReturnValue> {
-    if let (ParameterValue::ULong(ref phys), ParameterValue::ULong(ref len), Some(ref engine)) = (
-        &function_call.parameters.as_ref().unwrap()[0],
-        &function_call.parameters.as_ref().unwrap()[1],
+fn load_wasm_module_phys(function_call: FunctionCall) -> Result<Values> {
+    if let (Value::ULong(ref phys), Value::ULong(ref len), Some(ref engine)) = (
+        &function_call.parameters[0],
+        &function_call.parameters[1],
         &*CUR_ENGINE.lock(),
     ) {
         let component = unsafe {
@@ -96,7 +89,7 @@ fn load_wasm_module_phys(function_call: FunctionCall) -> Result<ReturnValue> {
                 .map_err(map_wasmtime_error)?
         };
         load_component_common(engine, component)?;
-        Ok(ReturnValue::Void(()))
+        Ok(().into_value())
     } else {
         Err(HyperlightGuestError::new(
             ErrorCode::GuestFunctionParameterTypeMismatch,
@@ -141,27 +134,27 @@ pub extern "C" fn hyperlight_main() {
 
     register_function(GuestFunctionDefinition::new(
         "InitWasmRuntime".to_string(),
-        vec![ParameterType::VecBytes],
-        ReturnType::Int,
+        vec![ValueType::VecBytes],
+        vec![ValueType::Int],
         init_wasm_runtime,
     ));
     register_function(GuestFunctionDefinition::new(
         "LoadWasmModule".to_string(),
-        vec![ParameterType::VecBytes, ParameterType::Int],
-        ReturnType::Int,
+        vec![ValueType::VecBytes, ValueType::Int],
+        vec![ValueType::Int],
         load_wasm_module,
     ));
     register_function(GuestFunctionDefinition::new(
         "LoadWasmModulePhys".to_string(),
-        vec![ParameterType::ULong, ParameterType::ULong],
-        ReturnType::Void,
+        vec![ValueType::ULong, ValueType::ULong],
+        vec![],
         load_wasm_module_phys,
     ));
 }
 
 #[no_mangle]
 #[instrument(skip_all, level = "Info")]
-pub fn guest_dispatch_function(function_call: FunctionCall) -> Result<ReturnValue> {
+pub fn guest_dispatch_function(function_call: FunctionCall) -> Result<Values> {
     Err(HyperlightGuestError::new(
         ErrorCode::GuestFunctionNotFound,
         function_call.function_name.clone(),

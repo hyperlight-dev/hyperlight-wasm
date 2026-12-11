@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Prerelease] - Unreleased
 
+### Changed
+
+* Use `ValueTuple` for the parameters and results of `call_guest_function`, `register`, and `Registerable::register_host_function`. Tuples and single supported types work as before.
+* Construct generated component bindings with `<World>Sandbox::new(sb, rt)` instead of a struct literal, and take them apart with `into_parts()`. The wrapper keeps the sandbox in a `SyncOrAsync` enum, so reach it with `wrapped.sb.with_sync(..)`.
+
+### Removed
+
+* Remove the `ParameterValue`, `ReturnValue`, `ReturnType`, `ParameterTuple`, and `SupportedReturnType` re-exports. Use `Value`, `Values`, `ValueType`, and `ValueTuple` instead.
+
 ## [v0.18.1] - 2026-12
 
 The 0.18.0 release was published accidentally, and its Cargo packages were yanked. Use 0.18.1 instead.

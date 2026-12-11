@@ -119,30 +119,18 @@ You can execute module exports use `call_guest_function`, as shown in
 this example:
 
 ```rust
-use hyperlight_wasm::{ParameterValue, ReturnType, ReturnValue};
-
 // Assumptions:
 //
 // - loaded_sbox is a LoadedWasmSandbox type
-// - it has a Wasm module loaded that exports a 'max' function that accepts 
-// two int32 parameters and returns one containing the value of the maximum 
-// of the two given parameters
-let guest_func_ret: ReturnValue = loaded_sbox.call_guest_function(
-    "my_function",
-    Some(vec![ParameterValue::Int(1), ParameterValue::Int(2)]),
-    ReturnType::Int,
-)?
-// at this point, we expect guest_func_ret to be a ReturnValue::Int, so 
-// let's check for that here
-match guest_func_ret {
-    ReturnValue::Int(i_val) => if i_val != 2 {
-        panic!("got {i_val} from the guest, but expected 2");
-    },
-    other => panic!("we didn't get the expected type back from our guest call"),
-};
+// - it has a Wasm module loaded that exports a 'max' function that accepts
+// two int32 parameters and returns the maximum of the two given parameters
+let max = loaded_sbox.call_guest_function::<i32>("max", (1i32, 2i32))?;
+if max != 2 {
+    panic!("got {max} from the guest, but expected 2");
+}
 ```
 
-In the above code snippet, we call a guest function named `my_function` that takes two `i32` parameters and returns an `i32`. We expect the return value to be `2`, and we panic if it is not. Once the guest function is complete the state of the `LoadedWasmSandbox` is reverted to the state as it was before the call.
+In the above code snippet, we call a guest function named `max` that takes two `i32` parameters and returns an `i32`. The parameters are passed as a tuple, and the type parameter of `call_guest_function` is the return type. We expect the return value to be `2`, and we panic if it is not. Once the guest function is complete the state of the `LoadedWasmSandbox` is reverted to the state as it was before the call.
 
 There are more detailed full examples of calling module exports in
 these examples:
@@ -158,10 +146,7 @@ that contains the sandbox itself along with the `rts` resource table that you
 received when registering host functions:
 
 ```
-  let mut wrapped = wit::package::ComponentSandbox {
-      sb: loaded_wasm_sandbox,
-      rt: rt,
-  };
+  let mut wrapped = wit::package::ComponentSandbox::new(loaded_wasm_sandbox, rt);
 ```
 
 The resultant structure will implement a generated trait called
