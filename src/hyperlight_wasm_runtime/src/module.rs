@@ -124,6 +124,12 @@ fn init_wasm_runtime(function_call: FunctionCall) -> Result<Values> {
             "Failed to set wasmtime target: pulley64".to_string(),
         )
     })?;
+
+    // Core modules can't use component-model async. Precompiled modules record this setting,
+    // so keeping it off lets them load whether or not the runtime has component_model_async.
+    #[cfg(feature = "component_model_async")]
+    config.concurrency_support(false);
+
     let engine = Engine::new(&config).map_err(map_wasmtime_error)?;
     let mut linker = Linker::new(&engine);
     wasip1::register_handlers(&mut linker)?;

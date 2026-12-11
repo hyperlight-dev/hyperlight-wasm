@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Prerelease] - Unreleased
 
+### Added
+
+* Experimental: add the `component_model_async` feature, which turns on Wasmtime's component-model async support in the guest runtime. It enables `wasmtime_latest`. Precompile components for this runtime with `hyperlight-wasm-aot compile --component-model-async`, and build such a runtime with `hyperlight-wasm-aot experimental-build-runtime --component-model-async`. Modules need no flag.
+
 ### Changed
 
 * Use `ValueTuple` for the parameters and results of `call_guest_function`, `register`, and `Registerable::register_host_function`. Tuples and single supported types work as before.

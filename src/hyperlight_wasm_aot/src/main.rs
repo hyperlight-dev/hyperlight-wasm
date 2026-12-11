@@ -206,6 +206,11 @@ enum Commands {
         /// Wasmtime version used for precompilation
         #[arg(long, value_enum, default_value = "lts")]
         wasmtime_version: WasmtimeVersion,
+
+        /// Enable component-model async, for runtimes built with the `component_model_async`
+        /// feature. Needs `--wasmtime-version latest`.
+        #[arg(long, requires = "component")]
+        component_model_async: bool,
     },
 
     /// Check which Wasmtime version was used to precompile a module
@@ -241,6 +246,11 @@ enum Commands {
         /// Wasmtime version the runtime uses. Precompile components with the same version.
         #[arg(long, value_enum, default_value = "lts")]
         wasmtime_version: WasmtimeVersion,
+
+        /// Enable component-model async. Precompile components for the runtime with
+        /// `compile --component-model-async`. Needs `--wasmtime-version latest`.
+        #[arg(long)]
+        component_model_async: bool,
 
         /// Directory for build artifacts, reused by later builds. Runs of this command that share it run one at a time.
         #[arg(long, default_value = "target/hyperlight-wasm-runtime")]
@@ -330,6 +340,7 @@ fn build_runtime(
     output: &Path,
     world: Option<&str>,
     wasmtime_version: WasmtimeVersion,
+    component_model_async: bool,
     target_dir: &Path,
 ) -> Result<(), BoxError> {
     // The runtime resolves a relative WIT_WORLD against its own manifest. Keep
@@ -377,6 +388,11 @@ fn build_runtime(
     if wasmtime_version == WasmtimeVersion::Latest {
         cmd.args(["--no-default-features", "--features", "wasmtime_latest"]);
     }
+
+    if component_model_async {
+        cmd.args(["--features", "component_model_async"]);
+    }
+
     // `{:#}` keeps the causes, such as why sysroot preparation failed.
     let target = cmd.build_args().target;
     cmd.status().map_err(|e| format!("{e:#}"))?;
@@ -421,7 +437,10 @@ fn main() {
             minimal,
             target_selection,
             wasmtime_version,
+            component_model_async,
         } => {
+            check_component_model_async(wasmtime_version, component_model_async);
+
             let outfile = match output {
                 Some(s) => s,
                 None => {
@@ -445,7 +464,13 @@ fn main() {
                 );
             }
 
-            let config = get_config(wasmtime_version, debug, minimal, &target);
+            let config = get_config(
+                wasmtime_version,
+                debug,
+                minimal,
+                component_model_async,
+                &target,
+            );
             let mut engine = wvwv!(config, w::Engine::new(&config).unwrap());
             let bytes = std::fs::read(&input).unwrap();
             let serialized = if component {
@@ -501,7 +526,8 @@ fn main() {
                             std::process::exit(1)
                         }
                     };
-                    let config = get_config(wasmtime_version, debug, false, &target);
+                    // Modules never use component-model async.
+                    let config = get_config(wasmtime_version, debug, false, false, &target);
                     let engine = wvwv!(config, w::Engine::new(&config).unwrap());
                     println!("The file is a valid AOT compiled Wasmtime module");
                     // Wasmtime exposes version mismatches through deserialization errors.
@@ -547,13 +573,17 @@ fn main() {
             output,
             world,
             wasmtime_version,
+            component_model_async,
             target_dir,
         } => {
+            check_component_model_async(wasmtime_version, component_model_async);
+
             if let Err(e) = build_runtime(
                 &wit,
                 &output,
                 world.as_deref(),
                 wasmtime_version,
+                component_model_async,
                 &target_dir,
             ) {
                 eprintln!("Error - {e}");
@@ -563,11 +593,35 @@ fn main() {
     }
 }
 
+/// Exits with an error if `--component-model-async` is used with Wasmtime LTS, which has no
+/// component-model async support.
+fn check_component_model_async(wv: WasmtimeVersion, component_model_async: bool) {
+    if component_model_async && wv == WasmtimeVersion::Lts {
+        eprintln!("Error - --component-model-async needs --wasmtime-version latest");
+        std::process::exit(1);
+    }
+}
+
 /// Returns a new `Config` for the Wasmtime engine with additional settings for AOT compilation.
-fn get_config(wv: WasmtimeVersion, debug: bool, minimal: bool, target: &SupportedTarget) -> Config {
+fn get_config(
+    wv: WasmtimeVersion,
+    debug: bool,
+    minimal: bool,
+    component_model_async: bool,
+    target: &SupportedTarget,
+) -> Config {
     let mut config = Config::new(wv);
 
     target.apply_wasmtime_config(&mut config);
+
+    // Artifacts record concurrency support, and only load in an engine that matches. Its
+    // default follows Wasmtime's `component-model-async` Cargo feature, which this tool
+    // enables, so always set it.
+    wv!(latest, config.concurrency_support(component_model_async));
+
+    if component_model_async {
+        wv!(latest, config.wasm_component_model_async(true));
+    }
 
     // Enable the default features for the Wasmtime engine.
     if debug {

@@ -26,6 +26,7 @@ kvm = ["hyperlight-wasm/kvm"]
 mshv3 = ["hyperlight-wasm/mshv3"]
 hvf = ["hyperlight-wasm/hvf"]
 wasmtime_latest = ["hyperlight-wasm/wasmtime_latest"]
+component_model_async = ["hyperlight-wasm/component_model_async"]
 
 [dev-dependencies]
 examples_common = { path = "../examples_common" }

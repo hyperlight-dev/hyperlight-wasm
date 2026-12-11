@@ -125,6 +125,14 @@ pub extern "C" fn hyperlight_main() {
             )
         })
         .unwrap();
+
+    // Precompiled components record these settings, and only load in an engine that matches.
+    // Precompile them with `hyperlight-wasm-aot compile --component-model-async`.
+    #[cfg(feature = "component_model_async")]
+    config
+        .concurrency_support(true)
+        .wasm_component_model_async(true);
+
     let engine = Engine::new(&config).unwrap();
     let linker = Linker::new(&engine);
     *CUR_ENGINE.lock() = Some(engine);
