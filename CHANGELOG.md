@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 * Remove the `ParameterValue`, `ReturnValue`, `ReturnType`, `ParameterTuple`, and `SupportedReturnType` re-exports. Use `Value`, `Values`, `ValueType`, and `ValueTuple` instead.
 
+### Fixed
+
+* Fix calling a function that the loaded component does not export, such as a component built for another world. The call returns a `GuestFunctionNotFound` error instead of aborting the guest and poisoning the sandbox.
+
 ## [v0.18.1] - 2026-12
 
 The 0.18.0 release was published accidentally, and its Cargo packages were yanked. Use 0.18.1 instead.

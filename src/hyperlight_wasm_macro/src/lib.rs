@@ -50,6 +50,9 @@ pub fn wasm_guest_bindgen(_: proc_macro::TokenStream) -> proc_macro::TokenStream
     };
     util::read_wit_type(source, world_name, |kebab_name, ct| {
         let decls = emit::run_state(true, true, |s| {
+            // Streams and futures go through the runtime's bridge, whose
+            // reader types the type definitions use too.
+            s.stream_bridge = Some(quote::quote! { crate::component::streams });
             // Emit type/trait definitions for all instances in the world
             rtypes::emit_toplevel(s, &kebab_name, ct);
             // Emit the host/guest function registrations

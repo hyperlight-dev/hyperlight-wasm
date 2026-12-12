@@ -658,4 +658,78 @@ mod tests {
 
         loaded_wasm_sandbox
     }
+
+    // Runs only in builds with `WIT_WORLD` set, through `just examples-components`.
+    #[cfg(component)]
+    mod component {
+        use hyperlight_common::flatbuffer_wrappers::guest_error::ErrorCode;
+
+        use super::*;
+
+        mod bindings {
+            hyperlight_component_macro::host_bindgen!({
+                path: "../tests/rust_guests/component_sample/wit/component-world.wasm",
+            });
+        }
+
+        use bindings::component_sample::example::{Adder, ExampleExports};
+
+        struct State;
+
+        impl bindings::component_sample::example::Host<hyperlight_common::component::Negative> for State {
+            fn r#print(&mut self, _message: String) {}
+
+            fn r#host_function(&mut self, input: String) -> String {
+                input
+            }
+        }
+
+        #[allow(refining_impl_trait)]
+        impl
+            bindings::component_sample::example::ExampleImports<
+                hyperlight_common::component::Negative,
+            > for State
+        {
+            type Host = State;
+
+            fn r#host(&mut self) -> &mut Self {
+                self
+            }
+        }
+
+        /// Calling a function that the loaded component does not export
+        /// returns an error without poisoning the sandbox.
+        #[test]
+        fn missing_export_returns_an_error() -> Result<()> {
+            let mut proto = SandboxBuilder::new()
+                .with_guest_scratch_size(100 * 1024 * 1024)
+                .build()?;
+            let rt = bindings::register_host_functions(&mut proto, State)?;
+
+            // The greeter component imports the `host` interface of the
+            // `example` world, but exports `greeter` instead of `adder`.
+            let sb = proto
+                .load_runtime()?
+                .load_module(get_wasm_module_path("greeter_sample.aot")?)?;
+            let mut wrapped = bindings::ExampleSandbox::new(sb, rt);
+            let error = ExampleExports::adder(&mut wrapped)
+                .add(1, 2)
+                .unwrap_err()
+                .downcast::<HyperlightError>()
+                .unwrap();
+
+            let HyperlightError::GuestError(code, message) = error else {
+                panic!("expected a guest error, got: {error:?}");
+            };
+
+            assert_eq!(code, ErrorCode::GuestFunctionNotFound);
+            assert_eq!(
+                message,
+                "the loaded component does not export component-sample:example/adder#add"
+            );
+
+            assert!(!wrapped.sb.with_sync(|sb| sb.status())?.is_poisoned());
+            Ok(())
+        }
+    }
 }

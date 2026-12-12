@@ -32,6 +32,11 @@ use wasmtime::{Config, Engine, Store};
 
 use crate::{map_wasmtime_error, platform};
 
+// The glue only calls the conversions that its world's streams and futures need.
+#[cfg(feature = "component_model_async")]
+#[allow(dead_code, unused_imports)]
+mod streams;
+
 static CUR_ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
 static CUR_LINKER: Mutex<Option<Linker<()>>> = Mutex::new(None);
 static CUR_STORE: Mutex<Option<Store<()>>> = Mutex::new(None);
