@@ -50,22 +50,24 @@ fn result_has_stream(ft: &Func) -> bool {
     ft.result.as_ref().is_some_and(has_stream)
 }
 
-/// Whether `ed` is a function that passes a stream or a future, or an
-/// instance with one.
-fn extern_decl_has_stream(ed: &ExternDecl) -> bool {
+/// Whether `ed` is a function that is async or passes a stream or a future,
+/// or an instance with one.
+fn extern_needs_component_model_async(ed: &ExternDecl) -> bool {
     match &ed.desc {
-        ExternDesc::Func(ft) => params_have_stream(ft) || result_has_stream(ft),
-        ExternDesc::Instance(it) => it.exports.iter().any(extern_decl_has_stream),
+        ExternDesc::Func(ft) => ft.async_ || params_have_stream(ft) || result_has_stream(ft),
+        ExternDesc::Instance(it) => it.exports.iter().any(extern_needs_component_model_async),
         ExternDesc::CoreModule(_) | ExternDesc::Type(_) | ExternDesc::Component(_) => false,
     }
 }
 
 /// Whether the glue for `ct` needs the runtime's `component_model_async`
-/// feature, which provides the stream bridge.
+/// feature, which provides the stream bridge and concurrent host functions.
 ///
 /// The glue names the bridge's readers in each type that holds a stream or
 /// a future: in the types that the world defines, which include those of
-/// its instances, and in the types that its functions pass.
+/// its instances, and in the types that its functions pass. Async functions
+/// need Wasmtime's component model async support, and async imports need
+/// concurrent host functions.
 fn needs_component_model_async(ct: &Component) -> bool {
     let defines_stream = ct
         .uvars
@@ -78,7 +80,22 @@ fn needs_component_model_async(ct: &Component) -> bool {
             .imports
             .iter()
             .chain(&ct.instance.unqualified.exports)
-            .any(extern_decl_has_stream)
+            .any(extern_needs_component_model_async)
+}
+
+/// Emit code to define the async import `ed` on the linker instance at
+/// `depth` as a stub that fails each call with an error naming the import.
+///
+/// The glue can't forward async imports to the host yet, and Wasmtime
+/// rejects a sync host function for one when it instantiates a component.
+fn emit_async_import_stub(s: &State<'_, '_>, depth: u32, ed: &ExternDecl<'_>) -> TokenStream {
+    let li = format_ident!("li{}", depth);
+    let edkn = ed.kebab_name;
+    let import = emit_fn_hl_name(s, ed.kebab_name);
+
+    quote! {
+        crate::component::concurrent::stub_async_import(&mut #li, #edkn, #import).unwrap();
+    }
 }
 
 // Emit code to register this particular extern definition with the
@@ -93,6 +110,7 @@ fn emit_import_extern_decl<'b>(
 ) -> TokenStream {
     match &ed.desc {
         ExternDesc::CoreModule(_) => panic!("core module (im/ex)ports are not supported"),
+        ExternDesc::Func(ft) if ft.async_ => emit_async_import_stub(s, depth, ed),
         ExternDesc::Func(ft) => {
             let fname = emit_fn_hl_name(s, ed.kebab_name);
             let li = format_ident!("li{}", depth);
@@ -504,12 +522,12 @@ pub fn emit_toplevel<'b>(s: &mut State<'_, 'b>, n: &str, ct: &Component<'b>) {
         }
     });
 
-    // The runtime has the bridge only with the feature, so name the missing
-    // feature instead of failing to resolve the bridge.
+    // The runtime has the bridge and concurrent host functions only with the
+    // feature, so name the missing feature instead of failing to resolve them.
     if needs_component_model_async(ct) {
         s.root_mod.items.extend(quote! {
             #[cfg(not(feature = "component_model_async"))]
-            ::core::compile_error!("the streams and futures of this world need the `component_model_async` feature");
+            ::core::compile_error!("this world uses streams, futures, or async functions, which need the `component_model_async` feature");
         });
     }
 }

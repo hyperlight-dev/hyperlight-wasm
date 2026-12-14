@@ -38,7 +38,7 @@ use crate::{map_wasmtime_error, platform};
 mod streams;
 
 // Component code runs on fibers with `component_model_async`, and on the stack of the guest
-// call without it. The glue calls the same functions in both.
+// call without it. The glue calls `instantiate` and `call` in both.
 #[cfg(feature = "component_model_async")]
 mod concurrent;
 #[cfg(not(feature = "component_model_async"))]

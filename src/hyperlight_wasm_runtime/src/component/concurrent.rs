@@ -16,16 +16,19 @@ limitations under the License.
 
 //! Runs component code on Wasmtime fibers, in builds with `component_model_async`.
 //!
-//! Async imports need concurrent host functions, and once a component imports one, Wasmtime
-//! only instantiates it and calls its exports asynchronously. This module does so for every
-//! component, so a build has a single path, and [`block_on`] drives each call to completion.
+//! Async imports need concurrent host functions, such as the stubs that [`stub_async_import`]
+//! defines, and once a component imports one, Wasmtime only instantiates it and calls its
+//! exports asynchronously. This module does so for every component, so a build has a single
+//! path, and [`block_on`] drives each call to completion.
 //!
-//! [`super::concurrent_disabled`] has the same functions for builds without the feature.
+//! [`super::concurrent_disabled`] has the same functions for builds without the feature, except
+//! the stubs: worlds with async functions need the feature.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::task::Wake;
-use core::future::Future;
+use core::future::{self, Future};
 use core::pin::pin;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::task::{Context, Poll, Waker};
@@ -33,7 +36,7 @@ use core::task::{Context, Poll, Waker};
 use hyperlight_common::flatbuffer_wrappers::guest_error::ErrorCode;
 use hyperlight_guest::error::{HyperlightGuestError, Result};
 use wasmtime::component::{
-    Component, ComponentNamedList, Instance, Lift, Linker, Lower, TypedFunc,
+    Component, ComponentNamedList, Instance, Lift, Linker, LinkerInstance, Lower, TypedFunc,
 };
 use wasmtime::Store;
 
@@ -63,6 +66,26 @@ where
     Return: ComponentNamedList + Lift + 'static,
 {
     block_on(func.call_async(store, params))?.map_err(map_wasmtime_error)
+}
+
+/// Define `name` in `linker` as a stub of the async import `import`, which fails each call.
+///
+/// The glue can't forward async imports to the host yet. Wasmtime only accepts a concurrent host
+/// function for an async import, and checks only that when it instantiates a component, so this
+/// untyped stub fits any signature. A call fails with an error that names `import`, which traps
+/// the component.
+// Only the glue of a world with async imports calls it.
+#[allow(dead_code)]
+pub(crate) fn stub_async_import(
+    linker: &mut LinkerInstance<'_, ()>,
+    name: &str,
+    import: &'static str,
+) -> wasmtime::Result<()> {
+    linker.func_new_concurrent(name, move |_, _, _, _| {
+        Box::pin(future::ready(Err(wasmtime::format_err!(
+            "async import {import} is not supported"
+        ))))
+    })
 }
 
 /// Poll `future` until it completes, on the stack of the guest call.
