@@ -32,8 +32,8 @@ use hyperlight_component_util::etypes::{
 };
 use hyperlight_component_util::hl::{
     emit_fn_hl_name, emit_hl_marshal_lowered_result, emit_hl_marshal_param,
-    emit_hl_marshal_readers, emit_hl_unmarshal_param, emit_hl_unmarshal_readers,
-    emit_hl_unmarshal_result, has_stream, lowered_result,
+    emit_hl_marshal_readers, emit_hl_unmarshal_lowered_result, emit_hl_unmarshal_param,
+    emit_hl_unmarshal_readers, has_stream, lowered_result,
 };
 use hyperlight_component_util::{resource, rtypes};
 use proc_macro2::TokenStream;
@@ -85,21 +85,6 @@ fn needs_component_model_async(ct: &Component) -> bool {
             .any(extern_needs_component_model_async)
 }
 
-/// Emit code to define the async import `ed` on the linker instance at
-/// `depth` as a stub that fails each call with an error naming the import.
-///
-/// The glue can't forward async imports to the host yet, and Wasmtime
-/// rejects a sync host function for one when it instantiates a component.
-fn emit_async_import_stub(s: &State<'_, '_>, depth: u32, ed: &ExternDecl<'_>) -> TokenStream {
-    let li = format_ident!("li{}", depth);
-    let edkn = ed.kebab_name;
-    let import = emit_fn_hl_name(s, ed.kebab_name);
-
-    quote! {
-        crate::component::concurrent::stub_async_import(&mut #li, #edkn, #import).unwrap();
-    }
-}
-
 // Emit code to register this particular extern definition with the
 // wasmtime linker, calling through Hyperlight.
 //
@@ -112,7 +97,6 @@ fn emit_import_extern_decl<'b>(
 ) -> TokenStream {
     match &ed.desc {
         ExternDesc::CoreModule(_) => panic!("core module (im/ex)ports are not supported"),
-        ExternDesc::Func(ft) if ft.async_ => emit_async_import_stub(s, depth, ed),
         ExternDesc::Func(ft) => {
             let fname = emit_fn_hl_name(s, ed.kebab_name);
             let li = format_ident!("li{}", depth);
@@ -159,38 +143,72 @@ fn emit_import_extern_decl<'b>(
             };
 
             // The bridge converts streams and futures in the store of the call.
-            let cx = if params_have_stream(ft) || result_has_stream(ft) {
+            // The result future of an async function is a Hyperlight future.
+            let cx = if params_have_stream(ft) || (!ft.async_ && result_has_stream(ft)) {
                 quote! { mut __hl_bridge_cx }
             } else {
                 quote! { _ }
             };
 
             let is_ret_empty = ft.result.is_none();
-            let ur = if is_ret_empty {
-                quote! { () }
-            } else {
-                let ur = emit_hl_unmarshal_result(s, ret.clone(), &ft.result);
-                quote! { ({ #ur },) }
-            };
+            let ur = emit_hl_unmarshal_lowered_result(s, ret.clone(), ft);
             let rt = if is_ret_empty {
                 quote! { () }
             } else {
                 let rt = rtypes::emit_func_result(s, &ft.result);
                 quote! { (#rt,) }
             };
-            quote! {
-                #li.func_wrap::<_, (#(#pts,)*), #rt>(#edkn, |#cx, (#(#pds,)*)| {
-                    #marshal_readers
-                    let #ret = ::hyperlight_guest_bin::host_comm::call_host_function(
-                        #fname,
-                        ::hyperlight_common::flatbuffer_wrappers::function_types::Values::from_vec(::alloc::vec![#(#pus,)*]),
-                        <#ret_type as ::hyperlight_common::func::ValueTuple>::TYPES,
-                    )
-                    .and_then(|values| ::core::result::Result::Ok(<#ret_type as ::hyperlight_common::func::ValueTuple>::from_value(values)?))
-                    .unwrap();
-                    #unmarshal_readers
-                    ::core::result::Result::Ok(#ur)
-                }).unwrap();
+            let call = quote! {
+                #marshal_readers
+                let #ret = ::hyperlight_guest_bin::host_comm::call_host_function(
+                    #fname,
+                    ::hyperlight_common::flatbuffer_wrappers::function_types::Values::from_vec(::alloc::vec![#(#pus,)*]),
+                    <#ret_type as ::hyperlight_common::func::ValueTuple>::TYPES,
+                )
+                .and_then(|values| ::core::result::Result::Ok(<#ret_type as ::hyperlight_common::func::ValueTuple>::from_value(values)?))
+                .unwrap();
+                #unmarshal_readers
+            };
+
+            if ft.async_ {
+                // The host returns a Hyperlight future of the result at once, and
+                // the import awaits it outside the store. A failed future traps.
+                // Wasmtime has `func_wrap_concurrent` only with component-model
+                // async, so without the feature the statement is compiled out,
+                // and the `compile_error!` stays the only error.
+                let (pat, val) = if is_ret_empty {
+                    (quote! { () }, quote! { () })
+                } else {
+                    (quote! { #ret }, quote! { (#ret,) })
+                };
+
+                quote! {
+                    #[cfg(feature = "component_model_async")]
+                    #li.func_wrap_concurrent::<(#(#pts,)*), #rt, _>(#edkn, |__hl_accessor, (#(#pds,)*)| {
+                        let #ret = __hl_accessor.with(|#cx| {
+                            #call
+                            #ur
+                        });
+
+                        ::alloc::boxed::Box::pin(async move {
+                            let #pat = #ret.await.map_err(|e| ::wasmtime::format_err!("async import {} failed: {}", #fname, e))?;
+                            ::core::result::Result::Ok(#val)
+                        })
+                    }).unwrap();
+                }
+            } else {
+                let ur = if is_ret_empty {
+                    quote! { () }
+                } else {
+                    quote! { ({ #ur },) }
+                };
+
+                quote! {
+                    #li.func_wrap::<_, (#(#pts,)*), #rt>(#edkn, |#cx, (#(#pds,)*)| {
+                        #call
+                        ::core::result::Result::Ok(#ur)
+                    }).unwrap();
+                }
             }
         }
         ExternDesc::Type(t) => match t {

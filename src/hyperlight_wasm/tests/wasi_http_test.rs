@@ -15,7 +15,8 @@ limitations under the License.
 */
 
 //! Runs the wasi:http `service` world of `wasi_http_sample`, whose handler echoes requests to
-//! `/echo` and greets other paths.
+//! `/echo`, forwards requests to `/send` through the host's `client.send`, and greets other paths,
+//! after waiting with the host's `wait-for` on `/wait`.
 //!
 //! The guest runtime must be built for that world, so run with `WIT_WORLD` set to
 //! `src/tests/rust_guests/wasi_http_sample/wit/wasi-http.wit`, `WIT_WORLD_NAME=service`, and
@@ -24,6 +25,7 @@ limitations under the License.
 extern crate alloc;
 
 use std::assert_matches;
+use std::sync::{Arc, Mutex};
 
 use examples_common::get_wasm_module_path;
 use hyperlight_common::access::SyncHandle;
@@ -74,7 +76,11 @@ struct Response {
 }
 
 /// The imports of the `service` world. Only the functions that the guest handler calls work.
-struct Host;
+#[derive(Default)]
+struct Host {
+    /// The durations that the guest waited for. A test clones it to check them.
+    waits: Arc<Mutex<Vec<Duration>>>,
+}
 
 impl cli::Types<Negative> for Host {}
 
@@ -122,8 +128,9 @@ impl MonotonicClock<Negative, Duration> for Host {
         unimplemented!()
     }
 
-    async fn wait_for(_: SyncHandle<Self>, _: Duration) {
-        unimplemented!()
+    /// Record `how_long` and return without waiting.
+    async fn wait_for(sh: SyncHandle<Self>, how_long: Duration) {
+        sh.get(|host| host.waits.lock().unwrap().push(how_long));
     }
 }
 
@@ -387,8 +394,20 @@ impl http::types::Response<Negative, Fields> for Host {
 impl http::Types<Negative, Duration> for Host {}
 
 impl Client<Negative, ErrorCode, Request, Response> for Host {
-    async fn send(_: SyncHandle<Self>, _: Request) -> Result<Response, ErrorCode> {
-        unimplemented!()
+    /// Accept `request` with a `202` response without a body, whose `x-path` header holds the path
+    /// of `request`.
+    async fn send(_: SyncHandle<Self>, request: Request) -> Result<Response, ErrorCode> {
+        let path = request.path_with_query.unwrap_or_default();
+
+        let (trailers, writer) = future::new();
+        writer.write(Ok(None)).unwrap();
+
+        Ok(Response {
+            status_code: 202,
+            headers: Fields(vec![("x-path".to_string(), path.into_bytes())]),
+            contents: None,
+            trailers,
+        })
     }
 }
 
@@ -481,13 +500,14 @@ impl ServiceImports<Negative> for Host {
     }
 }
 
-/// A sandbox with the bindings of the `service` world, loaded with `wasi_http_sample`.
-fn service_sandbox() -> bindings::ServiceSandbox<Host, LoadedWasmSandbox> {
+/// A sandbox with the bindings of the `service` world and the imports of `host`, loaded with
+/// `wasi_http_sample`.
+fn service_sandbox(host: Host) -> bindings::ServiceSandbox<Host, LoadedWasmSandbox> {
     let mut proto = SandboxBuilder::new()
         .with_guest_scratch_size(100 * 1024 * 1024)
         .build()
         .unwrap();
-    let rt = bindings::register_host_functions(&mut proto, Host).unwrap();
+    let rt = bindings::register_host_functions(&mut proto, host).unwrap();
     let module = get_wasm_module_path("wasi_http_sample.aot").unwrap();
     let sb = proto.load_runtime().unwrap().load_module(module).unwrap();
 
@@ -498,7 +518,7 @@ fn service_sandbox() -> bindings::ServiceSandbox<Host, LoadedWasmSandbox> {
 #[test]
 #[ignore = "needs a guest runtime built for the wasi:http service world"]
 fn handler_answers_a_request() {
-    let mut sb = service_sandbox();
+    let mut sb = service_sandbox(Host::default());
 
     // An empty body, ended by dropping its writer, and no trailers.
     let (contents, _) = stream::new();
@@ -540,7 +560,7 @@ fn handler_answers_a_request() {
 #[test]
 #[ignore = "needs a guest runtime built for the wasi:http service world"]
 fn handler_echoes_a_request() {
-    let mut sb = service_sandbox();
+    let mut sb = service_sandbox(Host::default());
     let (contents, mut contents_writer) = stream::new();
     let (trailers, trailers_writer) = future::new();
     let request = Request {
@@ -573,4 +593,77 @@ fn handler_echoes_a_request() {
     assert_eq!(headers, Fields(Vec::new()));
     assert_eq!(body, b"ping");
     assert_matches!(trailers, Ok(Some(Fields(fields))) if fields == [trailer]);
+}
+
+/// The handler awaits the host's `client.send`, which runs after `handle` returns, and answers
+/// with its response.
+#[test]
+#[ignore = "needs a guest runtime built for the wasi:http service world"]
+fn handler_sends_a_request() {
+    let mut sb = service_sandbox(Host::default());
+    let (contents, _) = stream::new();
+    let (trailers, writer) = future::new();
+    writer.write(Ok(None)).unwrap();
+
+    let request = Request {
+        path_with_query: Some("/send".to_string()),
+        contents,
+        trailers,
+    };
+
+    let (status_code, headers, has_contents, trailers) = sb
+        .block_on(|sh| async {
+            let response = Handler::handle(sh, request).await?.unwrap();
+            let trailers = response.trailers.await?;
+            anyhow::Ok((
+                response.status_code,
+                response.headers,
+                response.contents.is_some(),
+                trailers,
+            ))
+        })
+        .unwrap();
+
+    assert_eq!(status_code, 202);
+    assert_eq!(
+        headers,
+        Fields(vec![("x-path".to_string(), b"/send".to_vec())])
+    );
+    assert!(!has_contents);
+    assert_matches!(trailers, Ok(None));
+}
+
+/// The handler awaits the host's `wait-for`, which has no result, before it answers.
+#[test]
+#[ignore = "needs a guest runtime built for the wasi:http service world"]
+fn handler_waits_before_answering() {
+    let host = Host::default();
+    let waits = host.waits.clone();
+    let mut sb = service_sandbox(host);
+    let (contents, _) = stream::new();
+    let (trailers, writer) = future::new();
+    writer.write(Ok(None)).unwrap();
+
+    let request = Request {
+        path_with_query: Some("/wait".to_string()),
+        contents,
+        trailers,
+    };
+
+    let body = sb
+        .block_on(|sh| async {
+            let response = Handler::handle(sh, request).await?.unwrap();
+            let mut contents = response.contents.unwrap();
+            let mut body = Vec::new();
+
+            while let Some(chunk) = contents.read_chunk().await? {
+                body.extend_from_slice(&chunk);
+            }
+
+            anyhow::Ok(body)
+        })
+        .unwrap();
+
+    assert_eq!(*waits.lock().unwrap(), [1_000_000]);
+    assert_eq!(body, b"hello /wait");
 }

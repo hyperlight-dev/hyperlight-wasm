@@ -68,11 +68,10 @@ cargo run -p hyperlight-wasm-aot compile --wasmtime-version latest --component-m
 
 Wasmtime records the flag in precompiled components, so a runtime built with the feature loads only components precompiled with the flag, and a runtime built without it loads only components precompiled without it. Modules need no flag.
 
-Call async exports, and read the streams and futures that come from the component, inside the `block_on` or `run_until` method of the generated bindings.
+Call async exports, and read the streams and futures that come from the component, inside the `block_on` or `run_until` method of the generated bindings. The generated host traits declare async imports as `async fn`s that get a `SyncHandle` of the host state. Only async exports can wait on async imports: the component model doesn't let a sync export or a start function block before it returns, so Wasmtime traps it.
 
 Limitations:
 
-* Async imports aren't supported. A call to one fails with an error that names it, which traps the component.
 * Streams carry only bytes (`stream<u8>`). Future payloads and the results of async functions can't contain streams or futures.
 * The .NET bindings reject worlds with streams, futures, or async functions.
 * A trap leaves the component unusable until you restore a snapshot or reload the module. Pending results of async exports fail with `StreamError::Aborted`, but other streams and futures from the component may never finish.

@@ -16,10 +16,9 @@ limitations under the License.
 
 //! Runs component code on Wasmtime fibers, in builds with `component_model_async`.
 //!
-//! Async imports need concurrent host functions, such as the stubs that [`stub_async_import`]
-//! defines, and once a component imports one, Wasmtime only instantiates it and calls its
-//! exports asynchronously. This module does so for every component, so a build has a single
-//! path, and [`block_on`] drives each call to completion.
+//! Async imports need concurrent host functions, and once a component imports one, Wasmtime only
+//! instantiates it and calls its exports asynchronously. This module does so for every component,
+//! so a build has a single path, and [`block_on`] drives each call to completion.
 //!
 //! Wasmtime's event loop runs only while something polls it, but a stream or future that
 //! passes through the component can need it after the call that created it has returned, for
@@ -35,8 +34,15 @@ limitations under the License.
 //! so a failed run of the loop, such as a trap, can drop them, and the host's awaits fail instead
 //! of hanging.
 //!
+//! A call of an async import gets a Hyperlight future of its result from the host at once. The
+//! host runs the import as a host task, between guest calls, so the result arrives after the
+//! guest function returns, and its wake spawns a pump that finishes the call. A result future
+//! that fails traps the component. Only async exports can wait on an async import: the component
+//! model doesn't let a sync export or a start function block before it returns, so Wasmtime traps
+//! it.
+//!
 //! [`super::concurrent_disabled`] has the same functions for builds without the feature, except
-//! the stubs and [`call_async`]: worlds with async functions need the feature.
+//! [`call_async`]: worlds with async functions need the feature.
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
@@ -55,8 +61,8 @@ use hyperlight_common::future as hl_future;
 use hyperlight_guest::error::{HyperlightGuestError, Result};
 use spin::Mutex;
 use wasmtime::component::{
-    Accessor, AccessorTask, Component, ComponentNamedList, Instance, Lift, Linker, LinkerInstance,
-    Lower, TypedFunc, TypedFuncCallConcurrent,
+    Accessor, AccessorTask, Component, ComponentNamedList, Instance, Lift, Linker, Lower,
+    TypedFunc, TypedFuncCallConcurrent,
 };
 use wasmtime::Store;
 
@@ -137,26 +143,6 @@ where
     store.spawn(task).map_err(map_wasmtime_error)?;
     drain(store);
     Ok(reader)
-}
-
-/// Define `name` in `linker` as a stub of the async import `import`, which fails each call.
-///
-/// The glue can't forward async imports to the host yet. Wasmtime only accepts a concurrent host
-/// function for an async import, and checks only that when it instantiates a component, so this
-/// untyped stub fits any signature. A call fails with an error that names `import`, which traps
-/// the component.
-// Only the glue of a world with async imports calls it.
-#[allow(dead_code)]
-pub(crate) fn stub_async_import(
-    linker: &mut LinkerInstance<'_, ()>,
-    name: &str,
-    import: &'static str,
-) -> wasmtime::Result<()> {
-    linker.func_new_concurrent(name, move |_, _, _, _| {
-        Box::pin(future::ready(Err(wasmtime::format_err!(
-            "async import {import} is not supported"
-        ))))
-    })
 }
 
 /// Wake the event loop, for work that Wasmtime queues without a wake, such as a pipe to the host.

@@ -17,8 +17,8 @@ limitations under the License.
 //! Runs component code on the stack of the guest call, in builds without
 //! `component_model_async`.
 //!
-//! [`super::concurrent`] has the same functions for builds with the feature, and stubs for
-//! async imports.
+//! [`super::concurrent`] has the same functions for builds with the feature, and `call_async` for
+//! async exports.
 
 use hyperlight_guest::error::Result;
 use wasmtime::component::{

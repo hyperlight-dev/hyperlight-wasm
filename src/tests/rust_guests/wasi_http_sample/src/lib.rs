@@ -14,8 +14,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-//! A component of the wasi:http `service` world. Its handler echoes requests to `/echo` and greets
-//! other paths.
+//! A component of the wasi:http `service` world. Its handler echoes requests to `/echo`, forwards
+//! requests to `/send` through `client.send`, and greets other paths, after waiting for a
+//! millisecond on `/wait`.
 
 #[allow(warnings)]
 #[rustfmt::skip]
@@ -28,6 +29,8 @@ mod bindings {
 }
 
 use bindings::exports::wasi::http::handler::Guest;
+use bindings::wasi::clocks::monotonic_clock;
+use bindings::wasi::http::client;
 use bindings::wasi::http::types::{ErrorCode, Fields, Request, Response};
 use bindings::{wit_future, wit_stream};
 
@@ -35,13 +38,22 @@ use bindings::{wit_future, wit_stream};
 struct Component;
 
 impl Guest for Component {
-    /// Echo a request to `/echo`. Answer any other request with a `text/plain` body that greets
-    /// its path.
+    /// Echo a request to `/echo`, and answer a request to `/send` with the response that
+    /// `client.send` gets for it. Answer any other request with a `text/plain` body that greets
+    /// its path, after waiting for a millisecond on `/wait`.
     async fn handle(request: Request) -> Result<Response, ErrorCode> {
         let path = request.get_path_with_query().unwrap_or_default();
 
         if path == "/echo" {
             return Ok(echo(request));
+        }
+
+        if path == "/send" {
+            return client::send(request).await;
+        }
+
+        if path == "/wait" {
+            monotonic_clock::wait_for(1_000_000).await;
         }
 
         let content_type = ("content-type".to_string(), b"text/plain".to_vec());
