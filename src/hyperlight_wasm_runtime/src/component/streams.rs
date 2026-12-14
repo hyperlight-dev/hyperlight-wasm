@@ -183,7 +183,7 @@ pub(crate) fn stream_to_hl(
         .pipe(store, HlStreamConsumer { writer })
         .expect("a stream from the component should be open");
 
-    concurrent::EVENT_LOOP.wake();
+    concurrent::wake_event_loop();
     hl_reader
 }
 
@@ -220,6 +220,6 @@ pub(crate) fn future_to_hl<T: Lift + Send + Sync + 'static>(
         .pipe(store, consumer)
         .expect("a future from the component should be open");
 
-    concurrent::EVENT_LOOP.wake();
+    concurrent::wake_event_loop();
     hl_reader
 }

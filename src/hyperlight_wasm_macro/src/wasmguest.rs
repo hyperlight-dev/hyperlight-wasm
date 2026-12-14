@@ -28,11 +28,12 @@ use hyperlight_component_util::emit::{
     kebab_to_var, split_wit_name,
 };
 use hyperlight_component_util::etypes::{
-    self, Component, Defined, ExternDecl, ExternDesc, Func, Handleable, Instance, TypeBound, Tyvar,
+    Component, Defined, ExternDecl, ExternDesc, Func, Handleable, Instance, TypeBound, Tyvar,
 };
 use hyperlight_component_util::hl::{
-    emit_fn_hl_name, emit_hl_marshal_param, emit_hl_marshal_readers, emit_hl_marshal_result,
-    emit_hl_unmarshal_param, emit_hl_unmarshal_readers, emit_hl_unmarshal_result, has_stream,
+    emit_fn_hl_name, emit_hl_marshal_lowered_result, emit_hl_marshal_param,
+    emit_hl_marshal_readers, emit_hl_unmarshal_param, emit_hl_unmarshal_readers,
+    emit_hl_unmarshal_result, has_stream, lowered_result,
 };
 use hyperlight_component_util::{resource, rtypes};
 use proc_macro2::TokenStream;
@@ -44,10 +45,11 @@ fn params_have_stream(ft: &Func) -> bool {
     ft.params.iter().any(|p| has_stream(&p.ty))
 }
 
-/// Whether the result of `ft` holds a stream or a future, whose readers a
-/// call returns in a list next to the result.
+/// Whether the result of a call of `ft` holds a stream or a future, whose
+/// readers the call returns in a list next to the result. An async call
+/// returns a future of the result.
 fn result_has_stream(ft: &Func) -> bool {
-    ft.result.as_ref().is_some_and(has_stream)
+    lowered_result(ft).as_ref().is_some_and(has_stream)
 }
 
 /// Whether `ed` is a function that is async or passes a stream or a future,
@@ -299,19 +301,20 @@ fn emit_export_extern_decl<'b>(
             let get_instance = path.iter().map(|export| quote! {
                 let instance_idx = Some(instance.get_export_index(&mut *store, instance_idx.as_ref(), #export).ok_or_else(|| #missing_export)?);
             }).collect::<Vec<_>>();
-            let (function_call, ret) = emit_wasm_function_call(s, &ft.result, pwts, params);
-            let marshal_result = emit_hl_marshal_result(s, ret.clone(), &ft.result);
+            let (function_call, ret) = emit_wasm_function_call(s, ft, pwts, params);
+            let marshal_result = emit_hl_marshal_lowered_result(s, ret.clone(), ft);
 
             // The readers of the streams and futures in the result go to the
-            // host in a list next to it, and the bridge converts them in the
-            // store of the call.
+            // host in a list next to it. The bridge converts them in the store
+            // of a sync call, and an async call returns a Hyperlight future.
             let (ret_value, ret_types) = if result_has_stream(ft) {
                 let marshal_readers = emit_hl_marshal_readers();
+                let cx = (!ft.async_).then(|| quote! { let mut __hl_bridge_cx = &mut *store; });
 
                 (
                     quote! {
                         {
-                            let mut __hl_bridge_cx = &mut *store;
+                            #cx
                             #marshal_readers
                             <(::alloc::vec::Vec<u8>, ::alloc::vec::Vec<::hyperlight_common::stream::StreamReader<u8>>) as ::hyperlight_common::func::ValueTuple>::into_value((#marshal_result, __hl_readers))
                         }
@@ -367,40 +370,51 @@ fn emit_export_extern_decl<'b>(
 }
 
 // Emit code to call the wasmtime function `func_idx` with the arguments
-// that `params` evaluates to, through the runtime's `concurrent::call`, which
-// runs it on a fiber when the runtime has `component_model_async`.
+// that `params` evaluates to, and bind its result to `ret`. A sync call goes
+// through the runtime's `concurrent::call`, which runs it on a fiber when the
+// runtime has `component_model_async`. An async call goes through
+// `concurrent::call_async`, and `ret` is a Hyperlight future of the result.
 //
 // The arguments are evaluated before the call, since they may borrow the
 // store to convert streams and futures.
 fn emit_wasm_function_call(
     s: &mut State,
-    result: &etypes::Result,
+    ft: &Func,
     pwts: Vec<TokenStream>,
     params: TokenStream,
 ) -> (TokenStream, proc_macro2::Ident) {
     let ret = format_ident!("ret");
 
     // if the result is empty we don't want a return result with `get_typed_func`
-    let rwt = match result {
-        None => {
-            quote! {
-                let func = instance
-                    .get_typed_func::<(#(#pwts,)*), ()>(&mut *store, func_idx)
-                    .map_err(crate::map_wasmtime_error)?;
-                let __hl_params = #params;
-                crate::component::concurrent::call(&func, &mut *store, __hl_params)?;
-            }
+    let r = match &ft.result {
+        None => quote! { () },
+        Some(_) => {
+            let r = rtypes::emit_func_result(s, &ft.result);
+            quote! { (#r,) }
         }
-        _ => {
-            let r = rtypes::emit_func_result(s, result);
-            quote! {
-                let func = instance
-                    .get_typed_func::<(#(#pwts,)*), ((#r,))>(&mut *store, func_idx)
-                    .map_err(crate::map_wasmtime_error)?;
-                let __hl_params = #params;
-                let #ret = crate::component::concurrent::call(&func, &mut *store, __hl_params)?.0;
-            }
-        }
+    };
+
+    let call = match (ft.async_, &ft.result) {
+        (false, None) => quote! {
+            crate::component::concurrent::call(&func, &mut *store, __hl_params)?;
+        },
+        (false, Some(_)) => quote! {
+            let #ret = crate::component::concurrent::call(&func, &mut *store, __hl_params)?.0;
+        },
+        (true, None) => quote! {
+            let #ret = crate::component::concurrent::call_async(&func, &mut *store, __hl_params, |()| ())?;
+        },
+        (true, Some(_)) => quote! {
+            let #ret = crate::component::concurrent::call_async(&func, &mut *store, __hl_params, |(#ret,)| #ret)?;
+        },
+    };
+
+    let rwt = quote! {
+        let func = instance
+            .get_typed_func::<(#(#pwts,)*), #r>(&mut *store, func_idx)
+            .map_err(crate::map_wasmtime_error)?;
+        let __hl_params = #params;
+        #call
     };
 
     (rwt, ret)

@@ -1818,7 +1818,7 @@ dependencies = [
 [[package]]
 name = "hyperlight-common"
 version = "0.20.0"
-source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#52278ff176ec937e16084895ba364a467308543e"
+source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#7fb8ee429256788f58ae8e72ddfdc58e8efadc9f"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -1838,7 +1838,7 @@ dependencies = [
 [[package]]
 name = "hyperlight-component-csharp"
 version = "0.20.0"
-source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#52278ff176ec937e16084895ba364a467308543e"
+source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#7fb8ee429256788f58ae8e72ddfdc58e8efadc9f"
 dependencies = [
  "hyperlight-component-util",
 ]
@@ -1846,7 +1846,7 @@ dependencies = [
 [[package]]
 name = "hyperlight-component-macro"
 version = "0.20.0"
-source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#52278ff176ec937e16084895ba364a467308543e"
+source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#7fb8ee429256788f58ae8e72ddfdc58e8efadc9f"
 dependencies = [
  "env_logger",
  "hyperlight-component-util",
@@ -1860,7 +1860,7 @@ dependencies = [
 [[package]]
 name = "hyperlight-component-util"
 version = "0.20.0"
-source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#52278ff176ec937e16084895ba364a467308543e"
+source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#7fb8ee429256788f58ae8e72ddfdc58e8efadc9f"
 dependencies = [
  "itertools 0.15.0",
  "prettyplease",
@@ -1877,7 +1877,7 @@ dependencies = [
 [[package]]
 name = "hyperlight-guest"
 version = "0.20.0"
-source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#52278ff176ec937e16084895ba364a467308543e"
+source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#7fb8ee429256788f58ae8e72ddfdc58e8efadc9f"
 dependencies = [
  "anyhow",
  "hyperlight-common",
@@ -1890,7 +1890,7 @@ dependencies = [
 [[package]]
 name = "hyperlight-guest-bin"
 version = "0.20.0"
-source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#52278ff176ec937e16084895ba364a467308543e"
+source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#7fb8ee429256788f58ae8e72ddfdc58e8efadc9f"
 dependencies = [
  "hyperlight-common",
  "hyperlight-guest",
@@ -1907,7 +1907,7 @@ dependencies = [
 [[package]]
 name = "hyperlight-guest-macro"
 version = "0.20.0"
-source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#52278ff176ec937e16084895ba364a467308543e"
+source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#7fb8ee429256788f58ae8e72ddfdc58e8efadc9f"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -1918,7 +1918,7 @@ dependencies = [
 [[package]]
 name = "hyperlight-guest-tracing"
 version = "0.20.0"
-source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#52278ff176ec937e16084895ba364a467308543e"
+source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#7fb8ee429256788f58ae8e72ddfdc58e8efadc9f"
 dependencies = [
  "hyperlight-common",
  "spin",
@@ -1929,7 +1929,7 @@ dependencies = [
 [[package]]
 name = "hyperlight-host"
 version = "0.20.0"
-source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#52278ff176ec937e16084895ba364a467308543e"
+source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#7fb8ee429256788f58ae8e72ddfdc58e8efadc9f"
 dependencies = [
  "anyhow",
  "bindgen",
@@ -1981,7 +1981,7 @@ dependencies = [
 [[package]]
 name = "hyperlight-libc"
 version = "0.20.0"
-source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#52278ff176ec937e16084895ba364a467308543e"
+source = "git+https://github.com/hyperlight-dev/hyperlight?branch=tandr%2Fstreams%2Fbindgen#7fb8ee429256788f58ae8e72ddfdc58e8efadc9f"
 dependencies = [
  "anyhow",
  "bindgen",
