@@ -37,6 +37,15 @@ use crate::{map_wasmtime_error, platform};
 #[allow(dead_code, unused_imports)]
 mod streams;
 
+// Component code runs on fibers with `component_model_async`, and on the stack of the guest
+// call without it. The glue calls the same functions in both.
+#[cfg(feature = "component_model_async")]
+mod concurrent;
+#[cfg(not(feature = "component_model_async"))]
+mod concurrent_disabled;
+#[cfg(not(feature = "component_model_async"))]
+use concurrent_disabled as concurrent;
+
 static CUR_ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
 static CUR_LINKER: Mutex<Option<Linker<()>>> = Mutex::new(None);
 static CUR_STORE: Mutex<Option<Store<()>>> = Mutex::new(None);
@@ -53,11 +62,11 @@ fn init_wasm_runtime(_function_call: FunctionCall) -> Result<Values> {
 #[instrument(skip_all, level = "Info")]
 fn load_component_common(engine: &Engine, component: Component) -> Result<()> {
     let mut store = Store::new(engine, ());
-    let instance = (*CUR_LINKER.lock())
-        .as_ref()
-        .unwrap()
-        .instantiate(&mut store, &component)
-        .map_err(map_wasmtime_error)?;
+    let instance = concurrent::instantiate(
+        (*CUR_LINKER.lock()).as_ref().unwrap(),
+        &mut store,
+        &component,
+    )?;
     *CUR_STORE.lock() = Some(store);
     *CUR_INSTANCE.lock() = Some(instance);
     Ok(())
@@ -133,6 +142,10 @@ pub extern "C" fn hyperlight_main() {
 
     // Precompiled components record these settings, and only load in an engine that matches.
     // Precompile them with `hyperlight-wasm-aot compile --component-model-async`.
+    //
+    // Component code then runs on fibers, whose stacks come from the guest heap. The heap maps
+    // its pages on first touch, so Wasmtime's default stack sizes (2 MiB per fiber, 512 KiB of
+    // it for Wasm) cost only the pages that a call touches.
     #[cfg(feature = "component_model_async")]
     config
         .concurrency_support(true)

@@ -349,7 +349,8 @@ fn emit_export_extern_decl<'b>(
 }
 
 // Emit code to call the wasmtime function `func_idx` with the arguments
-// that `params` evaluates to.
+// that `params` evaluates to, through the runtime's `concurrent::call`, which
+// runs it on a fiber when the runtime has `component_model_async`.
 //
 // The arguments are evaluated before the call, since they may borrow the
 // store to convert streams and futures.
@@ -369,14 +370,7 @@ fn emit_wasm_function_call(
                     .get_typed_func::<(#(#pwts,)*), ()>(&mut *store, func_idx)
                     .map_err(crate::map_wasmtime_error)?;
                 let __hl_params = #params;
-                func.call(&mut *store, __hl_params)
-                    .map_err(crate::map_wasmtime_error)?;
-                // Explicit post_return is only needed for Wasmtime 36 LTS; Wasmtime 45
-                // calls post-return from TypedFunc::call and makes post_return a no-op.
-                // https://github.com/bytecodealliance/wasmtime/pull/12498
-                #[cfg(feature = "wasmtime_lts")]
-                func.post_return(&mut *store)
-                    .map_err(crate::map_wasmtime_error)?;
+                crate::component::concurrent::call(&func, &mut *store, __hl_params)?;
             }
         }
         _ => {
@@ -386,15 +380,7 @@ fn emit_wasm_function_call(
                     .get_typed_func::<(#(#pwts,)*), ((#r,))>(&mut *store, func_idx)
                     .map_err(crate::map_wasmtime_error)?;
                 let __hl_params = #params;
-                let #ret = func.call(&mut *store, __hl_params)
-                    .map_err(crate::map_wasmtime_error)?
-                    .0;
-                // Explicit post_return is only needed for Wasmtime 36 LTS; Wasmtime 45
-                // calls post-return from TypedFunc::call and makes post_return a no-op.
-                // https://github.com/bytecodealliance/wasmtime/pull/12498
-                #[cfg(feature = "wasmtime_lts")]
-                func.post_return(&mut *store)
-                    .map_err(crate::map_wasmtime_error)?;
+                let #ret = crate::component::concurrent::call(&func, &mut *store, __hl_params)?.0;
             }
         }
     };
