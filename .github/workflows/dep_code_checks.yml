@@ -66,6 +66,7 @@ jobs:
             src/tests/rust_guests/rust_wasm_samples -> target
             src/tests/rust_guests/component_sample -> target
             src/tests/rust_guests/greeter_sample -> target
+            src/tests/rust_guests/wasi_http_sample -> target
 
       # Restores after rust-cache, which deletes the sysroots on a partial match.
       - name: Restore sysroot cache
@@ -150,6 +151,7 @@ jobs:
             src/tests/rust_guests/rust_wasm_samples -> target
             src/tests/rust_guests/component_sample -> target
             src/tests/rust_guests/greeter_sample -> target
+            src/tests/rust_guests/wasi_http_sample -> target
 
       # Restores after rust-cache, which deletes the sysroots on a partial match.
       - name: Restore sysroot cache

@@ -1,6 +1,6 @@
 # Component Model Configuration
 
-Hyperlight Wasm supports synchronous WebAssembly Component Model (Preview 2) components. There is no built-in WASI implementation. The guest links only the imports declared in the WIT world, and the host provides their implementations.
+Hyperlight Wasm supports synchronous WebAssembly Component Model (Preview 2) components, and has experimental support for [component-model async](#component-model-async-experimental). There is no built-in WASI implementation. The guest links only the imports declared in the WIT world, and the host provides their implementations.
 
 ## Building with a WIT file or directory
 
@@ -56,6 +56,28 @@ mod bindings {
     });
 }
 ```
+
+## Component-model async (experimental)
+
+The `component_model_async` feature turns on Wasmtime's component-model async support, so the WIT world can use `stream<u8>`, `future<T>`, and `async` functions. The feature enables `wasmtime_latest`. Build the runtime with it, and precompile components with `--component-model-async`:
+
+```console
+WIT_WORLD=/path/to/world.wit cargo build -p hyperlight-wasm -F component_model_async
+cargo run -p hyperlight-wasm-aot compile --wasmtime-version latest --component-model-async --component component.wasm component.aot
+```
+
+Wasmtime records the flag in precompiled components, so a runtime built with the feature loads only components precompiled with the flag, and a runtime built without it loads only components precompiled without it. Modules need no flag.
+
+Call async exports, and read the streams and futures that come from the component, inside the `block_on` or `run_until` method of the generated bindings.
+
+Limitations:
+
+* Async imports aren't supported. A call to one fails with an error that names it, which traps the component.
+* Streams carry only bytes (`stream<u8>`). Future payloads and the results of async functions can't contain streams or futures.
+* The .NET bindings reject worlds with streams, futures, or async functions.
+* A trap leaves the component unusable until you restore a snapshot or reload the module. Pending results of async exports fail with `StreamError::Aborted`, but other streams and futures from the component may never finish.
+
+[src/hyperlight_wasm/tests/wasi_http_test.rs](../src/hyperlight_wasm/tests/wasi_http_test.rs) sends wasi:http requests to the [wasi_http_sample](../src/tests/rust_guests/wasi_http_sample) component. Run it with `just test-wasi-http`.
 
 ## Debugging the component macro
 

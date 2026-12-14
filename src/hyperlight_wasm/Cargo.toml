@@ -56,6 +56,10 @@ name = "component_greeter_example"
 path = "examples/component_greeter_example/main.rs"
 test = true
 
+[[test]]
+name = "wasi_http_test"
+required-features = ["component_model_async"]
+
 [dependencies]
 hyperlight-host.workspace = true
 hyperlight-common.workspace = true
@@ -76,6 +80,7 @@ windows = { version = "0.62", features = ["Win32_System_Threading"] }
 page_size = "0.6.0"
 
 [dev-dependencies]
+anyhow = "1.0"
 hyperlight-component-macro.workspace = true
 examples_common = { path = "../examples_common" }
 criterion = { version = "0.8.2", features = ["html_reports"] }
