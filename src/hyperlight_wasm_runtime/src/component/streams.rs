@@ -22,7 +22,9 @@ limitations under the License.
 //! * [`stream_from_hl`] and [`future_from_hl`] turn the Hyperlight readers that come from the
 //!   host into Wasmtime readers, whose producers read the Hyperlight ones.
 //! * [`stream_to_hl`] and [`future_to_hl`] turn the Wasmtime readers that go to the host into
-//!   Hyperlight readers, whose writers Wasmtime consumers fill.
+//!   Hyperlight readers, whose writers Wasmtime consumers fill. Wasmtime can queue such a pipe
+//!   without a wake, for example after the call that returned the reader, so they wake the event
+//!   loop.
 //!
 //! The conversions panic only when an invariant breaks, such as a store without concurrency
 //! support.
@@ -40,6 +42,8 @@ use wasmtime::component::{
 // The glue names its stream and future types through this module.
 pub(crate) use wasmtime::component::{FutureReader, StreamReader};
 use wasmtime::{AsContextMut, StoreContextMut};
+
+use super::concurrent;
 
 /// Produces the bytes of a Wasmtime stream from a Hyperlight reader.
 ///
@@ -179,6 +183,7 @@ pub(crate) fn stream_to_hl(
         .pipe(store, HlStreamConsumer { writer })
         .expect("a stream from the component should be open");
 
+    concurrent::EVENT_LOOP.wake();
     hl_reader
 }
 
@@ -215,5 +220,6 @@ pub(crate) fn future_to_hl<T: Lift + Send + Sync + 'static>(
         .pipe(store, consumer)
         .expect("a future from the component should be open");
 
+    concurrent::EVENT_LOOP.wake();
     hl_reader
 }
