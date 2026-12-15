@@ -24,9 +24,9 @@ jobs:
         rid: [linux-x64, win-x64, osx-arm64]
     runs-on: ${{ matrix.rid == 'win-x64' && fromJSON(format('["self-hosted", "Windows", "X64", "1ES.Pool=hld-win2025-amd", "JobId=dotnet-native-{0}-{1}-{2}"]', github.run_id, github.run_number, github.run_attempt)) || matrix.rid == 'osx-arm64' && fromJSON('["self-hosted", "macos", "arm64", "hvf"]') || 'ubuntu-24.04' }}
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
     - name: Hyperlight setup
-      uses: hyperlight-dev/ci-setup-workflow@v2.3.1
+      uses: hyperlight-dev/ci-setup-workflow@4d0ef39d68c7b35f36a2684cc2da969f85ebab69  # v2.3.2
       with:
           just-version: 1.59.0
     - name: Install clang tools (macOS)
@@ -47,7 +47,7 @@ jobs:
       # pwsh steps on the self-hosted Windows runners can pass when a recipe fails.
       shell: bash
     - name: Upload native libraries
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
       with:
         name: dotnet-native-${{ matrix.rid }}
         path: dotnet/native/
@@ -63,15 +63,15 @@ jobs:
     outputs:
       version: ${{ steps.pack.outputs.version }}
     steps:
-    - uses: actions/checkout@v5
-    - uses: extractions/setup-just@v3
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+    - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b  # v3
       with:
         just-version: "1.59.0"
     - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
       with:
         dotnet-version: 10.0.x
     - name: Download native libraries
-      uses: actions/download-artifact@v5
+      uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5
       with:
         pattern: dotnet-native-*
         merge-multiple: true
@@ -99,7 +99,7 @@ jobs:
         RUSTUP_TOOLCHAIN: stable
       shell: bash
     - name: Upload packages
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
       with:
         name: dotnet-packages
         path: |
@@ -115,14 +115,14 @@ jobs:
     # LLVM 18 has no apt.llvm.org packages for Ubuntu 26.04.
     runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
       with:
         fetch-depth: 0
     # Ensures just is installed using setup wokflow to ensure just version consistency
     - name: Hyperlight setup
-      uses: hyperlight-dev/ci-setup-workflow@v2.3.1
+      uses: hyperlight-dev/ci-setup-workflow@4d0ef39d68c7b35f36a2684cc2da969f85ebab69  # v2.3.2
       with:
-          rust-toolchain: "1.99.1"
+        just-version: 1.59.0
     - name: Set HYPERLIGHTWASM_VERSION
       run: |
         git fetch --tags
@@ -132,7 +132,7 @@ jobs:
       if: ${{ contains(github.ref, 'refs/heads/release/') }}
       shell: bash
     - name: Download all benchmarks
-      uses: actions/download-artifact@v5
+      uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5
       with:
         pattern: benchmarks_*
     - name: Archive benchmarks
@@ -164,7 +164,7 @@ jobs:
       shell: bash
     - name: Authenticate with crates.io
       if: ${{ contains(github.ref, 'refs/heads/release/') }}
-      uses: rust-lang/crates-io-auth-action@v1
+      uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9  # v1
       id: crates-io-auth
 
     - name: Publish to crates.io
@@ -203,7 +203,7 @@ jobs:
       VERSION: ${{ needs.dotnet-pack.outputs.version }}
     steps:
     - name: Download .NET packages
-      uses: actions/download-artifact@v5
+      uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5
       with:
         name: dotnet-packages
         path: dotnet-packages

@@ -16,7 +16,7 @@ jobs:
     steps:
       # https://github.com/marketplace/actions/delete-releases
       - name: Delete old 'hyperlight-wasm' releases
-        uses: sgpublic/delete-release-action@v1.2
+        uses: sgpublic/delete-release-action@0972c6da28d8829cdc95fae0e71afcb9079dadc9  # v1.2
         with:
           release-drop: false
           pre-release-drop: true
