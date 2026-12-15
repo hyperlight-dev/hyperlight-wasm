@@ -91,12 +91,11 @@ jobs:
     env:
       JUST_OVERRIDE_ARCH: ${{ matrix.arch == 'X64' && 'x86_64' || 'aarch64' }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
 
       - name: Hyperlight setup
-        uses: hyperlight-dev/ci-setup-workflow@v2.3.1
+        uses: hyperlight-dev/ci-setup-workflow@7c7edfb518d7a88655ba5f3568dde453c95aff1e  # v2.3.3
         with:
-          rust-toolchain: "1.99.1"
           just-version: 1.59.0
 
       - name: Configure ARM64 libclang
@@ -141,7 +140,7 @@ jobs:
 
       - name: Download Wasm Modules
         if: steps.prime.outputs.skip != 'true'
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5
         with:
           name: guest-modules-${{ matrix.arch }}-lts
           path: .

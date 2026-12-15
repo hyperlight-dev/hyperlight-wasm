@@ -37,13 +37,12 @@ jobs:
               profiles: "release"
           arch:
             - name: X64
-              # LLVM 18 has no apt.llvm.org packages for Ubuntu 26.04.
-              runner: ubuntu-24.04
+              runner: ubuntu-26.04
             - name: arm64
-              runner: ubuntu-24.04-arm
+              runner: ubuntu-26.04-arm
       runs-on: ${{ matrix.arch.runner }}
       steps:
-        - uses: actions/checkout@v5
+        - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
         # The key hashes every input to the modules, so a hit skips the build.
         - name: Restore Wasm Modules cache
           id: modules-cache
@@ -64,9 +63,9 @@ jobs:
           run: sudo touch /dev/kvm
         - name: Hyperlight setup workflow
           if: steps.modules-cache.outputs.cache-hit != 'true'
-          uses: hyperlight-dev/ci-setup-workflow@v2.3.1
+          uses: hyperlight-dev/ci-setup-workflow@7c7edfb518d7a88655ba5f3568dde453c95aff1e  # v2.3.3
           with:
-            rust-toolchain: "1.99.1"
+            just-version: 1.59.0
             additional-toolchain-directory: src/tests/rust_guests
         # The Justfile pins the tool versions. On a key miss, restore-keys restores the
         # previous binaries and ensure-tools reinstalls only the tools whose pin changed.
@@ -111,7 +110,7 @@ jobs:
             key: ${{ steps.modules-cache.outputs.cache-primary-key }}
         # Build jobs compile examples against the WIT worlds, so they ship with the modules.
         - name: Upload Wasm Modules (wasmtime ${{ matrix.wasmtime_version.name }})
-          uses: actions/upload-artifact@v4
+          uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
           with:
             name: guest-modules-${{ matrix.arch.name }}-${{ matrix.wasmtime_version.name }}
             if-no-files-found: error

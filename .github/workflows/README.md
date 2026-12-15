@@ -6,6 +6,8 @@ This directory contains [GitHub Workflows](https://docs.github.com/en/actions/us
   - These types of workflows are stored in files with names preceded with `dep_`
 - Ones to be executed directly.
 
+Remote action and reusable workflow references are pinned to full commit SHAs, with the original tag or branch recorded in a comment when available. Local reusable workflow references use relative paths so they run from the same commit as the caller.
+
 ## More information on dependency workflows
 
 For more information on how dependencies work in GitHub Actions, see the [GitHub documentation on reusing workflows](https://docs.github.com/en/actions/using-workflows/reusing-workflows).

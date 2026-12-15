@@ -326,7 +326,7 @@
             azure-cli
             just
             dotnet-sdk_9
-            llvmPackages_18.llvm
+            llvmPackages_23.llvm
             gh
             lld
             pkg-config
@@ -354,7 +354,7 @@
 
           auditable = false;
 
-          LIBCLANG_PATH = "${pkgs.llvmPackages_18.libclang.lib}/lib";
+          LIBCLANG_PATH = "${pkgs.llvmPackages_23.libclang.lib}/lib";
           # Use unwrapped clang for compiling guests
           HYPERLIGHT_GUEST_clang = "${clang.cc}/bin/clang";
           # Use wasi-sdk built for Nix cross toolchain
