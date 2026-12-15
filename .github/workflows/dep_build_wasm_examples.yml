@@ -37,10 +37,9 @@ jobs:
               profiles: "release"
           arch:
             - name: X64
-              # LLVM 18 has no apt.llvm.org packages for Ubuntu 26.04.
-              runner: ubuntu-24.04
+              runner: ubuntu-26.04
             - name: arm64
-              runner: ubuntu-24.04-arm
+              runner: ubuntu-26.04-arm
       runs-on: ${{ matrix.arch.runner }}
       steps:
         - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5

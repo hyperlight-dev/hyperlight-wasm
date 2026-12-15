@@ -15,7 +15,7 @@ env:
   IMAGE_NAME: ${{ github.repository }}-devcontainer
   USER: vscode
   GROUP: vscode
-  LLVM_VERSION: 17
+  LLVM_VERSION: 23
   RUST_TOOLCHAIN_DEFAULT: 1.99.1
   RUST_TOOLCHAIN_FILE: rust-toolchain.toml
   WASI_SDK_VERSION_FULL: "25.0"
