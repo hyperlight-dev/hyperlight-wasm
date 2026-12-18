@@ -83,7 +83,7 @@ crossbeam-queue = "0.3"
 blake3 = "1.8"
 toml = "1.1.0"
 metrics-util = "0.20.3"
-metrics-exporter-prometheus = "0.18"
+metrics-exporter-prometheus = "0.19"
 opentelemetry = "0.33.1"
 opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "grpc-tonic"] }
 opentelemetry-semantic-conventions = "0.33"
