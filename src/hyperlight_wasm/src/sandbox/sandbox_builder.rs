@@ -17,7 +17,7 @@ limitations under the License.
 // Keep the staged initialization API while using core's compatibility types.
 #![allow(deprecated)]
 
-use hyperlight_host::func::{HostFunction, ParameterTuple, Registerable, SupportedReturnType};
+use hyperlight_host::func::{HostFunction, Registerable, ValueTuple};
 use hyperlight_host::sandbox::SandboxConfiguration;
 use hyperlight_host::{
     GuestBinary, HostFunctions, HyperlightError, Result, Sandbox, is_hypervisor_present,
@@ -290,7 +290,7 @@ impl<T: SnapshotTarget> SandboxBuilder<SnapshotSource<T>> {
     }
 
     /// Register a host function the guest imports.
-    pub fn register<Args: ParameterTuple, Output: SupportedReturnType>(
+    pub fn register<Args: ValueTuple, Output: ValueTuple>(
         &mut self,
         name: impl AsRef<str>,
         host_func: impl Into<HostFunction<Output, Args>>,
@@ -318,7 +318,7 @@ impl<T: SnapshotTarget> SandboxBuilder<SnapshotSource<T>> {
 }
 
 impl<T: SnapshotTarget> Registerable for SandboxBuilder<SnapshotSource<T>> {
-    fn register_host_function<Args: ParameterTuple, Output: SupportedReturnType>(
+    fn register_host_function<Args: ValueTuple, Output: ValueTuple>(
         &mut self,
         name: &str,
         host_func: impl Into<HostFunction<Output, Args>>,

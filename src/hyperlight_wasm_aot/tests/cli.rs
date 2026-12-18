@@ -234,6 +234,111 @@ fn identifies_foreign_latest_components_without_loading_them() {
     identifies_foreign_component("latest");
 }
 
+/// Returns a host engine for `pulley64` artifacts, with concurrency support set like the guest
+/// runtime's engine.
+fn pulley_engine(concurrency_support: bool) -> wasmtime::Engine {
+    let mut config = wasmtime::Config::new();
+    config.target("pulley64").unwrap();
+    config.concurrency_support(concurrency_support);
+    wasmtime::Engine::new(&config).unwrap()
+}
+
+/// A component compiled with `--component-model-async` loads in an engine with concurrency
+/// support, like a runtime built with `component_model_async`.
+#[test]
+fn compiles_components_with_component_model_async() {
+    let (_guard, directory, executable) = standalone_cli();
+    let directory = directory.path();
+    fs::write(
+        directory.join("component.wasm"),
+        wat::parse_str(COMPONENT).unwrap(),
+    )
+    .unwrap();
+
+    run(
+        directory,
+        &executable,
+        &[
+            "compile",
+            "--component",
+            "--pulley",
+            "--wasmtime-version",
+            "latest",
+            "--component-model-async",
+            "component.wasm",
+            "component.aot",
+        ],
+    );
+
+    let bytes = fs::read(directory.join("component.aot")).unwrap();
+    unsafe { wasmtime::component::Component::deserialize(&pulley_engine(true), bytes) }.unwrap();
+}
+
+/// Without `--component-model-async`, a component loads in an engine without concurrency
+/// support, like a runtime built without `component_model_async`. Wasmtime defaults the
+/// setting from a Cargo feature that this tool enables, so this checks that it is set.
+#[test]
+fn compiles_components_without_component_model_async() {
+    let (_guard, directory, executable) = standalone_cli();
+    let directory = directory.path();
+    fs::write(
+        directory.join("component.wasm"),
+        wat::parse_str(COMPONENT).unwrap(),
+    )
+    .unwrap();
+
+    run(
+        directory,
+        &executable,
+        &[
+            "compile",
+            "--component",
+            "--pulley",
+            "--wasmtime-version",
+            "latest",
+            "component.wasm",
+            "component.aot",
+        ],
+    );
+
+    let bytes = fs::read(directory.join("component.aot")).unwrap();
+    unsafe { wasmtime::component::Component::deserialize(&pulley_engine(false), bytes) }.unwrap();
+}
+
+/// Wasmtime LTS has no component-model async support, so the flag needs the latest version.
+#[test]
+fn rejects_component_model_async_with_lts() {
+    let (_guard, directory, executable) = standalone_cli();
+    let directory = directory.path();
+    fs::write(
+        directory.join("component.wasm"),
+        wat::parse_str(COMPONENT).unwrap(),
+    )
+    .unwrap();
+
+    let output = Command::new(&executable)
+        .current_dir(directory)
+        .args([
+            "compile",
+            "--component",
+            "--wasmtime-version",
+            "lts",
+            "--component-model-async",
+            "component.wasm",
+            "component.aot",
+        ])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("--component-model-async needs --wasmtime-version latest"),
+        "{output:?}"
+    );
+    assert!(!directory.join("component.aot").exists(), "{output:?}");
+}
+
 #[test]
 fn rejects_invalid_artifacts() {
     let (_guard, directory, executable) = standalone_cli();

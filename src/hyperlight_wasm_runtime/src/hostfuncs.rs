@@ -14,12 +14,11 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+use alloc::format;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
-use hyperlight_common::flatbuffer_wrappers::function_types::{
-    ParameterType, ReturnType, ReturnValue,
-};
+use hyperlight_common::flatbuffer_wrappers::function_types::{ValueType, Values};
 use hyperlight_common::flatbuffer_wrappers::guest_error::ErrorCode;
 use hyperlight_guest::error::{HyperlightGuestError, Result};
 use hyperlight_guest_bin::host_comm::call_host_function;
@@ -35,8 +34,9 @@ pub(crate) type HostFunctionDetails =
 pub(crate) fn hostfunc_type(d: &HostFunctionDefinition, e: &Engine) -> Result<FuncType> {
     let mut params = Vec::new();
     let mut last_was_vec = false;
-    for p in (d.parameter_types).iter().flatten() {
-        if last_was_vec && *p != ParameterType::Int {
+
+    for p in d.parameter_types.iter() {
+        if last_was_vec && *p != ValueType::Int {
             return Err(HyperlightGuestError::new(
                 ErrorCode::GuestError,
                 "Host function vector parameter missing length".to_string(),
@@ -44,40 +44,67 @@ pub(crate) fn hostfunc_type(d: &HostFunctionDefinition, e: &Engine) -> Result<Fu
         }
 
         params.push(match p {
-            ParameterType::Int | ParameterType::UInt => ValType::I32,
-            ParameterType::Long | ParameterType::ULong => ValType::I64,
-            ParameterType::Bool => ValType::I32,
-            ParameterType::Float => ValType::F32,
-            ParameterType::Double => ValType::F64,
-            ParameterType::String => ValType::I32,
-            ParameterType::VecBytes => {
+            ValueType::Int | ValueType::UInt => ValType::I32,
+            ValueType::Long | ValueType::ULong => ValType::I64,
+            ValueType::Bool => ValType::I32,
+            ValueType::Float => ValType::F32,
+            ValueType::Double => ValType::F64,
+            ValueType::String => ValType::I32,
+            ValueType::VecBytes => {
                 last_was_vec = true;
                 ValType::I32
             }
-            ParameterType::ByteChunks => {
+            ValueType::ByteChunks => {
                 last_was_vec = true;
                 ValType::I32
+            }
+            ValueType::StreamReader | ValueType::StreamReaders => {
+                return Err(unsupported_type(d, *p));
             }
         });
     }
     let mut results = Vec::new();
-    match d.return_type {
-        ReturnType::Void => {}
-        ReturnType::Int | ReturnType::UInt => results.push(ValType::I32),
-        ReturnType::Long | ReturnType::ULong => results.push(ValType::I64),
-        ReturnType::Bool => results.push(ValType::I32),
-        ReturnType::Float => results.push(ValType::F32),
-        ReturnType::Double => results.push(ValType::F64),
-        ReturnType::String => results.push(ValType::I32),
+
+    match d.return_types.as_ref() {
+        [] => {}
+        [ValueType::Int | ValueType::UInt] => results.push(ValType::I32),
+        [ValueType::Long | ValueType::ULong] => results.push(ValType::I64),
+        [ValueType::Bool] => results.push(ValType::I32),
+        [ValueType::Float] => results.push(ValType::F32),
+        [ValueType::Double] => results.push(ValType::F64),
+        [ValueType::String] => results.push(ValType::I32),
         // TODO: this comment about using i64 for VecBytes doesn't seem to match with what
         //       hl_return_to_val was doing, check if this is still correct.
         /* For compatibility with old host, we return
          * a packed i64 with a (wasm32) pointer in the lower half and
          * a length in the upper half. */
-        ReturnType::VecBytes => results.push(ValType::I64),
-        ReturnType::ByteChunks => results.push(ValType::I64),
+        [ValueType::VecBytes] => results.push(ValType::I64),
+        [ValueType::ByteChunks] => results.push(ValType::I64),
+        [rt @ (ValueType::StreamReader | ValueType::StreamReaders)] => {
+            return Err(unsupported_type(d, *rt));
+        }
+        _ => {
+            return Err(HyperlightGuestError::new(
+                ErrorCode::GuestError,
+                format!(
+                    "Host function {} returns more than one value",
+                    d.function_name
+                ),
+            ));
+        }
     }
     Ok(FuncType::new(e, params, results))
+}
+
+/// The error for a host function value type that Wasm modules can't pass.
+fn unsupported_type(d: &HostFunctionDefinition, t: ValueType) -> HyperlightGuestError {
+    HyperlightGuestError::new(
+        ErrorCode::GuestError,
+        format!(
+            "Host function {} uses {t:?}, which Wasm modules don't support",
+            d.function_name
+        ),
+    )
 }
 
 pub(crate) fn call<T>(
@@ -86,48 +113,28 @@ pub(crate) fn call<T>(
     ps: &[Val],
     rs: &mut [Val],
 ) -> Result<()> {
-    let params = d
+    let params: Values = d
         .parameter_types
         .iter()
-        .flatten()
         .scan((ps.iter(), None), |s, t| {
             marshal::val_to_hl_param(&mut c, |c, n| c.get_export(n), s, t)
         })
         .collect();
 
-    let rv = call_host_function::<ReturnValue>(&d.function_name, Some(params), d.return_type)
+    let rv = call_host_function(&d.function_name, params, &d.return_types)
         .expect("Host function call failed");
 
     assert!(
-        return_type_from_val(&rv) == d.return_type,
+        rv.iter()
+            .map(ValueType::from)
+            .eq(d.return_types.iter().copied()),
         "Host function return type mismatch"
     );
 
-    if rs.is_empty() {
-        assert!(
-            d.return_type == ReturnType::Void,
-            "Host function return type mismatch"
-        );
-        return Ok(());
+    // `hostfunc_type` gives the function at most one result.
+    if let Some(rv) = rv.into_iter().next() {
+        rs[0] = marshal::hl_return_to_val(&mut c, |c, n| c.get_export(n), rv)?;
     }
-
-    rs[0] = marshal::hl_return_to_val(&mut c, |c, n| c.get_export(n), rv)?;
 
     Ok(())
-}
-
-fn return_type_from_val(val: &ReturnValue) -> ReturnType {
-    match val {
-        ReturnValue::Int(_) => ReturnType::Int,
-        ReturnValue::UInt(_) => ReturnType::UInt,
-        ReturnValue::Long(_) => ReturnType::Long,
-        ReturnValue::ULong(_) => ReturnType::ULong,
-        ReturnValue::Float(_) => ReturnType::Float,
-        ReturnValue::Double(_) => ReturnType::Double,
-        ReturnValue::String(_) => ReturnType::String,
-        ReturnValue::VecBytes(_) => ReturnType::VecBytes,
-        ReturnValue::ByteChunks(_) => ReturnType::ByteChunks,
-        ReturnValue::Bool(_) => ReturnType::Bool,
-        ReturnValue::Void(_) => ReturnType::Void,
-    }
 }

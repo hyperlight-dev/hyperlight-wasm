@@ -5,6 +5,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Prerelease] - Unreleased
 
+### Added
+
+* Experimental: add the `component_model_async` feature, which turns on Wasmtime's component-model async support in the guest runtime. It enables `wasmtime_latest`. Precompile components for this runtime with `hyperlight-wasm-aot compile --component-model-async`, and build such a runtime with `hyperlight-wasm-aot experimental-build-runtime --component-model-async`. Modules need no flag.
+* Experimental: with the `component_model_async` feature, `LoadedWasmSandbox` implements `BlockOn`, so the `block_on` and `run_until` methods of generated component bindings work with it. The work can call guest functions through the handle it gets. A nested `block_on` or `run_until` on the same sandbox returns an error.
+* Experimental: with the `component_model_async` feature, components can use `stream<u8>`, `future<T>`, and `async` functions. Streams and futures cross between the host and the component, hosts call async exports through the generated bindings, and async imports call the host's `async fn`s. See `docs/component-model.md` for the limitations.
+
+### Changed
+
+* Use `ValueTuple` for the parameters and results of `call_guest_function`, `register`, and `Registerable::register_host_function`. Tuples and single supported types work as before.
+* Construct generated component bindings with `<World>Sandbox::new(sb, rt)` instead of a struct literal, and take them apart with `into_parts()`. The wrapper keeps the sandbox in a `SyncOrAsync` enum, so reach it with `wrapped.sb.with_sync(..)`.
+
+### Removed
+
+* Remove the `ParameterValue`, `ReturnValue`, `ReturnType`, `ParameterTuple`, and `SupportedReturnType` re-exports. Use `Value`, `Values`, `ValueType`, and `ValueTuple` instead.
+
+### Fixed
+
+* Fix calling a function that the loaded component does not export, such as a component built for another world. The call returns a `GuestFunctionNotFound` error instead of aborting the guest and poisoning the sandbox.
+
 ## [v0.18.1] - 2026-12
 
 The 0.18.0 release was published accidentally, and its Cargo packages were yanked. Use 0.18.1 instead.
