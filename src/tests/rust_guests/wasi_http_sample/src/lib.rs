@@ -15,8 +15,8 @@ limitations under the License.
 */
 
 //! A component of the wasi:http `service` world. Its handler echoes requests to `/echo`, forwards
-//! requests to `/send` through `client.send`, and greets other paths, after waiting for a
-//! millisecond on `/wait`.
+//! requests to `/send` through `client.send`, traps on `/trap`, and greets other paths, after
+//! waiting for a millisecond on `/wait`.
 
 #[allow(warnings)]
 #[rustfmt::skip]
@@ -38,9 +38,9 @@ use bindings::{wit_future, wit_stream};
 struct Component;
 
 impl Guest for Component {
-    /// Echo a request to `/echo`, and answer a request to `/send` with the response that
-    /// `client.send` gets for it. Answer any other request with a `text/plain` body that greets
-    /// its path, after waiting for a millisecond on `/wait`.
+    /// Echo a request to `/echo`, answer a request to `/send` with the response that `client.send`
+    /// gets for it, and trap on `/trap`. Answer any other request with a `text/plain` body that
+    /// greets its path, after waiting for a millisecond on `/wait`.
     async fn handle(request: Request) -> Result<Response, ErrorCode> {
         let path = request.get_path_with_query().unwrap_or_default();
 
@@ -50,6 +50,10 @@ impl Guest for Component {
 
         if path == "/send" {
             return client::send(request).await;
+        }
+
+        if path == "/trap" {
+            core::arch::wasm32::unreachable();
         }
 
         if path == "/wait" {

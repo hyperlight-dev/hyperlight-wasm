@@ -15,8 +15,8 @@ limitations under the License.
 */
 
 //! Runs the wasi:http `service` world of `wasi_http_sample`, whose handler echoes requests to
-//! `/echo`, forwards requests to `/send` through the host's `client.send`, and greets other paths,
-//! after waiting with the host's `wait-for` on `/wait`.
+//! `/echo`, forwards requests to `/send` through the host's `client.send`, traps on `/trap`, and
+//! greets other paths, after waiting with the host's `wait-for` on `/wait`.
 //!
 //! The guest runtime must be built for that world, so run with `WIT_WORLD` set to
 //! `src/tests/rust_guests/wasi_http_sample/wit/wasi-http.wit`, `WIT_WORLD_NAME=service`, and
@@ -732,4 +732,30 @@ fn handler_drops_a_request() {
         .unwrap();
 
     assert_eq!(written, Err(StreamError::ReaderClosed));
+}
+
+/// The call of a handler that traps fails with the cause of the trap.
+#[test]
+#[ignore = "needs a guest runtime built for the wasi:http service world"]
+fn handler_traps() {
+    let mut sb = service_sandbox(Host::default());
+    let (contents, _) = stream::new();
+    let (trailers, _) = future::new();
+    let request = Request {
+        path_with_query: Some("/trap".to_string()),
+        contents,
+        trailers,
+    };
+
+    let error = sb
+        .block_on(|sh| Handler::handle(sh, request))
+        .err()
+        .unwrap();
+
+    assert!(
+        error
+            .to_string()
+            .contains("wasm trap: wasm `unreachable` instruction executed"),
+        "{error}"
+    );
 }
