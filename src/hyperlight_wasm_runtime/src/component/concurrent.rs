@@ -28,28 +28,25 @@ limitations under the License.
 //! queues some work without a wake, such as the pipes of the readers that the stream bridge
 //! returns to the host, so the bridge wakes the loop with [`wake_event_loop`].
 //!
-//! A call of an async export returns a future of its result, so the call can outlive the guest
-//! function that starts it. [`call_async`] spawns a Wasmtime task that awaits the call and
-//! writes its result to a Hyperlight future. The writers wait in [`RESULTS`], outside the store,
-//! so a failed run of the loop, such as a trap, can drop them, and the host's awaits fail instead
-//! of hanging.
+//! Each call of an async export is a Hyperlight task that awaits [`call_async`]. A Wasmtime task
+//! waits for the component in the event loop and passes the result on. The writers of the results
+//! wait in [`RESULTS`], outside the store, so a failed run of the loop, such as a trap, fails
+//! every pending call with its error.
 //!
-//! A call of an async import gets a Hyperlight future of its result from the host at once. The
-//! host runs the import as a host task, between guest calls, so the result arrives after the
-//! guest function returns, and its wake spawns a pump that finishes the call. A result future
-//! that fails traps the component. Only async exports can wait on an async import: the component
-//! model doesn't let a sync export or a start function block before it returns, so Wasmtime traps
-//! it.
+//! A call of an async import is an async call of a host function. The component runs on while the
+//! host works, and the arrival of the result wakes the loop. A failed call traps the component.
+//! Only async exports can wait on an async import: the component model doesn't let a sync export
+//! or a start function block before it returns, so Wasmtime traps it.
 //!
 //! [`super::concurrent_disabled`] has the same functions for builds without the feature, except
 //! [`call_async`]: worlds with async functions need the feature.
 
-use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
+use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::task::Wake;
-use core::any::Any;
+use alloc::vec::Vec;
 use core::future::{self, Future};
 use core::mem;
 use core::pin::{pin, Pin};
@@ -72,7 +69,7 @@ use crate::map_wasmtime_error;
 /// The event loop of the loaded component.
 static EVENT_LOOP: EventLoop = EventLoop::new();
 
-/// The result futures of the pending async export calls.
+/// The results of the pending async export calls.
 static RESULTS: PendingResults = PendingResults::new();
 
 /// Instantiate `component` in `store`, with the imports that `linker` defines.
@@ -112,19 +109,18 @@ where
 }
 
 /// Start a call of the async export `func` in `store` with `params`, and return a future of its
-/// result, which `result` extracts from the return values of `func`.
+/// result, which `marshal` encodes. The future doesn't borrow the store.
 // Only the glue of a world with async exports calls it.
 #[allow(dead_code)]
-pub(crate) fn call_async<Params, Return, T>(
+pub(crate) fn call_async<Params, Return>(
     func: &TypedFunc<Params, Return>,
     store: &mut Store<()>,
     params: Params,
-    result: impl FnOnce(Return) -> T + Send + 'static,
-) -> Result<hl_future::FutureReader<T>>
+    marshal: fn(Return) -> Vec<u8>,
+) -> Result<impl Future<Output = Result<Vec<u8>>>>
 where
     Params: ComponentNamedList + Lower + 'static,
     Return: ComponentNamedList + Lift + 'static,
-    T: Send + 'static,
 {
     let call = func
         .start_call_concurrent(&mut *store, params)
@@ -137,12 +133,20 @@ where
         func: *func,
         call,
         key,
-        result,
+        marshal,
     };
 
     store.spawn(task).map_err(map_wasmtime_error)?;
     drain(store);
-    Ok(reader)
+
+    Ok(async move {
+        reader.await.unwrap_or_else(|e| {
+            Err(HyperlightGuestError::new(
+                ErrorCode::GuestError,
+                format!("the component dropped the call: {e}"),
+            ))
+        })
+    })
 }
 
 /// Wake the event loop, for work that Wasmtime queues without a wake, such as a pipe to the host.
@@ -155,15 +159,17 @@ pub(crate) fn wake_event_loop() {
 /// The guest runs nothing else while it handles a call, so a future that [`EventLoop::run`]
 /// leaves pending waits on the host, which waits on the call: the component deadlocked.
 ///
-/// A failed future aborts the pending results, as a failed [`drain`] does. The loop runs every
-/// task while it polls, so the failure, such as a trap, can come from a pending async export,
-/// and a trap leaves the store unable to finish any call.
+/// A failed future fails the pending async calls too, as a failed [`drain`] does. The loop runs
+/// every task while it polls, so the failure, such as a trap, can come from a pending call, and a
+/// trap leaves the store unable to finish any call.
 fn block_on<T>(future: impl Future<Output = wasmtime::Result<T>>) -> Result<T> {
     match EVENT_LOOP.run(pin!(future)) {
         Poll::Ready(Ok(output)) => Ok(output),
         Poll::Ready(Err(e)) => {
-            RESULTS.abort();
-            Err(map_wasmtime_error(e))
+            let error = map_wasmtime_error(e);
+
+            RESULTS.fail(&error);
+            Err(error)
         }
         Poll::Pending => Err(HyperlightGuestError::new(
             ErrorCode::GuestError,
@@ -174,14 +180,16 @@ fn block_on<T>(future: impl Future<Output = wasmtime::Result<T>>) -> Result<T> {
 
 /// Run the event loop of `store` until it waits on the host.
 ///
-/// A failed run, such as a trap, is logged, and aborts the pending results, which the store can't
-/// finish anymore.
+/// A failed run, such as a trap, leaves the store unable to finish any call. It is logged, and its
+/// error fails the pending async calls.
 fn drain(store: &mut Store<()>) {
     let events = pin!(store.run_concurrent(async |_| future::pending::<()>().await));
 
     if let Poll::Ready(Err(e)) = EVENT_LOOP.run(events) {
-        tracing::error!("the component event loop failed: {e}");
-        RESULTS.abort();
+        let error = map_wasmtime_error(e);
+
+        tracing::error!("the component event loop failed: {}", error.message);
+        RESULTS.fail(&error);
     }
 }
 
@@ -271,20 +279,18 @@ impl Wake for EventLoopWaker {
 }
 
 /// A Wasmtime task that awaits a call that [`call_async`] started, and writes the result that
-/// `result` extracts to the future whose writer [`RESULTS`] keeps under `key`.
-struct AsyncCall<Params, Return, F> {
+/// `marshal` encodes to the writer that [`RESULTS`] keeps under `key`.
+struct AsyncCall<Params, Return> {
     func: TypedFunc<Params, Return>,
     call: TypedFuncCallConcurrent<(), Params, Return>,
     key: u64,
-    result: F,
+    marshal: fn(Return) -> Vec<u8>,
 }
 
-impl<Params, Return, F, T> AccessorTask<()> for AsyncCall<Params, Return, F>
+impl<Params, Return> AccessorTask<()> for AsyncCall<Params, Return>
 where
     Params: ComponentNamedList + Lower + 'static,
     Return: ComponentNamedList + Lift + 'static,
-    F: FnOnce(Return) -> T + Send + 'static,
-    T: Send + 'static,
 {
     async fn run(self, accessor: &Accessor<()>) -> wasmtime::Result<()> {
         let ret = self
@@ -292,24 +298,27 @@ where
             .finish_call_concurrent(accessor, self.call)
             .await?;
 
-        // A failed run may have aborted the future already. The task has nowhere to report a
-        // failed write: a closed reader drops the value, and an oversized value aborts the future.
-        if let Some(writer) = RESULTS.take::<T>(self.key) {
-            let _ = writer.write((self.result)(ret));
+        // A failed run may have failed the call already. A write fails only when nothing awaits
+        // the result.
+        if let Some(writer) = RESULTS.take(self.key) {
+            let _ = writer.write(Ok((self.marshal)(ret)));
         }
 
         Ok(())
     }
 }
 
-/// The writers of the result futures of the pending async export calls, by key.
+/// The writer of the encoded result of an async export call.
+type ResultWriter = hl_future::FutureWriter<Result<Vec<u8>>>;
+
+/// The writers of the results of the pending async export calls, by key.
 ///
 /// A failed run of the event loop leaves its tasks in the store, which never polls or drops them
-/// again, so the writers live here, where [`abort`](Self::abort) can drop them.
+/// again, so the writers live here, where [`fail`](Self::fail) reaches them.
 struct PendingResults {
     /// The key of the next writer, so keys are never reused.
     next: AtomicU64,
-    writers: Mutex<BTreeMap<u64, Box<dyn Any + Send>>>,
+    writers: Mutex<BTreeMap<u64, ResultWriter>>,
 }
 
 impl PendingResults {
@@ -321,26 +330,28 @@ impl PendingResults {
         }
     }
 
-    /// Keep `writer` until [`take`](Self::take) or [`abort`](Self::abort), and return its key.
-    fn insert<T: Send + 'static>(&self, writer: hl_future::FutureWriter<T>) -> u64 {
+    /// Keep `writer` until [`take`](Self::take) or [`fail`](Self::fail), and return its key.
+    fn insert(&self, writer: ResultWriter) -> u64 {
         let key = self.next.fetch_add(1, Ordering::Relaxed);
 
-        self.writers.lock().insert(key, Box::new(writer));
+        self.writers.lock().insert(key, writer);
         key
     }
 
-    /// Take the writer under `key`, unless [`abort`](Self::abort) dropped it.
-    fn take<T: 'static>(&self, key: u64) -> Option<hl_future::FutureWriter<T>> {
-        let writer = self.writers.lock().remove(&key)?;
-
-        writer.downcast().ok().map(|writer| *writer)
+    /// Take the writer under `key`, unless [`fail`](Self::fail) used it.
+    fn take(&self, key: u64) -> Option<ResultWriter> {
+        self.writers.lock().remove(&key)
     }
 
-    /// Drop every writer, which aborts its future.
-    fn abort(&self) {
-        // Dropping a writer can wake its reader, so they drop outside the lock.
+    /// Fail every pending call with `error`.
+    fn fail(&self, error: &HyperlightGuestError) {
+        // A write wakes its reader, so the writes run outside the lock.
         let writers = mem::take(&mut *self.writers.lock());
 
-        drop(writers);
+        for writer in writers.into_values() {
+            let error = HyperlightGuestError::new(error.kind, error.message.clone());
+
+            let _ = writer.write(Err(error));
+        }
     }
 }

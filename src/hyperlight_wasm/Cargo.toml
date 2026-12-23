@@ -133,7 +133,7 @@ trace_guest = ["hyperlight-host/trace_guest"]
 wasmtime_latest = []
 # Experimental: enable component-model async in wasm_runtime. Needs latest wasmtime.
 # Precompile components with `hyperlight-wasm-aot compile --component-model-async`.
-component_model_async = ["wasmtime_latest", "hyperlight-host/streams"]
+component_model_async = ["wasmtime_latest", "hyperlight-host/streams", "hyperlight-host/async-calls"]
 # SandboxBuilder::with_runtime_file loads the guest runtime from a file
 experimental_runtime_file = ["dep:goblin"]
 

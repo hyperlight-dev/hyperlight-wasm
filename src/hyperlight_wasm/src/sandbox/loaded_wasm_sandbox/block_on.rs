@@ -14,31 +14,40 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-//! [`BlockOn`] for [`LoadedWasmSandbox`], which the generated component
-//! bindings use to drive async calls.
+//! [`AsyncCallable`] and [`BlockOn`] for [`LoadedWasmSandbox`], which the
+//! generated component bindings use to start async calls and to drive them.
 
 use std::future::poll_fn;
 use std::pin::pin;
 
 use hyperlight_common::access::SyncHandle;
-use hyperlight_host::sandbox::BlockOn;
-use hyperlight_host::{HyperlightError, new_error};
+use hyperlight_host::sandbox::{AsyncCallable, BlockOn, CallHandle};
+use hyperlight_host::{HyperlightError, Result, log_then_return, new_error};
 
 use super::{Inner, LoadedWasmSandbox};
+
+impl AsyncCallable for LoadedWasmSandbox {
+    /// Get a handle that starts async calls of guest functions. It outlives the
+    /// borrow of the sandbox, and a drive of [`BlockOn`] completes its calls.
+    fn call_handle(&mut self) -> Result<CallHandle> {
+        match &mut self.inner {
+            Some(Inner::Owned(inner)) => inner.call_handle(),
+            Some(Inner::Lent(lent)) => lent.get(|inner| inner.call_handle()),
+            None => log_then_return!("No inner Sandbox to call"),
+        }
+    }
+}
 
 impl BlockOn for LoadedWasmSandbox {
     /// Drive the future that `work` returns until it completes, with
     /// [`Sandbox::run_until_with_self_access`](hyperlight_host::Sandbox::run_until_with_self_access),
-    /// which also polls the host tasks and the guest's streams. `work` can call
-    /// guest functions through its handle between awaits.
+    /// which also runs the async calls and the streams of the guest. `work` can
+    /// call guest functions through its handle between awaits.
     ///
-    /// Steps:
-    /// 1. Take `inner` out into an `InnerGuard`, which puts it back when the
-    ///    drive completes or its future is dropped.
-    /// 2. Fail if `inner` held no owned sandbox: an outer drive has lent it.
-    /// 3. Drive the inner sandbox, and keep the handle that lends it in
-    ///    `inner`, so guest calls from `work` still reach it.
-    /// 4. Lend `self` to `work` around each poll.
+    /// During the drive, `inner` holds the handle that lends the inner sandbox,
+    /// so guest calls from `work` still reach it. An `InnerGuard` puts the
+    /// sandbox back when the drive completes or its future drops. A nested drive
+    /// finds a lent sandbox and fails.
     async fn run_until<T, E, F>(
         &mut self,
         work: impl FnOnce(SyncHandle<Self>) -> F,
@@ -110,7 +119,7 @@ mod tests {
 
     use examples_common::get_wasm_module_path;
     use hyperlight_host::HyperlightError;
-    use hyperlight_host::sandbox::BlockOn;
+    use hyperlight_host::sandbox::{AsyncCallable, BlockOn};
 
     use super::LoadedWasmSandbox;
     use crate::Result;
@@ -150,6 +159,33 @@ mod tests {
         let result = sandbox
             .block_on(|handle| async move {
                 handle.get(|sandbox| sandbox.call_guest_function::<i32>("CalcFib", 4i32))
+            })
+            .unwrap();
+
+        assert_eq!(result, 3);
+    }
+
+    #[test]
+    fn block_on_completes_a_call_of_an_earlier_handle() {
+        let mut sandbox = run_wasm_sandbox();
+        let calls = sandbox.call_handle().unwrap();
+
+        let result = sandbox
+            .block_on(|_| calls.call::<i32>("CalcFib", 4i32))
+            .unwrap();
+
+        assert_eq!(result, 3);
+    }
+
+    #[test]
+    fn block_on_lends_a_sandbox_that_gives_call_handles() {
+        let mut sandbox = run_wasm_sandbox();
+
+        let result = sandbox
+            .block_on(|handle| async move {
+                let calls = handle.get(|sandbox| sandbox.call_handle())?;
+
+                calls.call::<i32>("CalcFib", 4i32).await
             })
             .unwrap();
 

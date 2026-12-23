@@ -49,7 +49,7 @@ default = ["wasmtime_lts"]
 wasmtime_latest = ["dep:wasmtime"]
 wasmtime_lts = ["dep:wasmtime_lts"]
 # Component-model async, streams and futures. Needs the latest wasmtime.
-component_model_async = ["wasmtime_latest", "wasmtime/component-model-async", "hyperlight-guest-bin/streams"]
+component_model_async = ["wasmtime_latest", "wasmtime/component-model-async", "hyperlight-guest-bin/streams", "hyperlight-guest-bin/async-calls"]
 gdb = ["wasmtime?/debug-builtins", "wasmtime_lts?/debug-builtins"]
 pulley = ["wasmtime?/pulley", "wasmtime_lts?/pulley"]
 trace_guest = ["hyperlight-common/trace_guest", "hyperlight-guest/trace_guest", "hyperlight-guest-bin/trace_guest"]

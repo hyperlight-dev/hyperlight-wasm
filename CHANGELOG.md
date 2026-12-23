@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 * Experimental: add the `component_model_async` feature, which turns on Wasmtime's component-model async support in the guest runtime. It enables `wasmtime_latest`. Precompile components for this runtime with `hyperlight-wasm-aot compile --component-model-async`, and build such a runtime with `hyperlight-wasm-aot experimental-build-runtime --component-model-async`. Modules need no flag.
 * Experimental: with the `component_model_async` feature, `LoadedWasmSandbox` implements `BlockOn`, so the `block_on` and `run_until` methods of generated component bindings work with it. The work can call guest functions through the handle it gets. A nested `block_on` or `run_until` on the same sandbox returns an error.
+* Experimental: with the `component_model_async` feature, `LoadedWasmSandbox` implements `AsyncCallable`, which generated bindings use to call async exports. Its `call_handle` returns a `CallHandle` that starts async calls of guest functions. `block_on` and `run_until` complete them.
 * Experimental: with the `component_model_async` feature, components can use `stream<u8>`, `future<T>`, and `async` functions. Streams and futures cross between the host and the component, hosts call async exports through the generated bindings, and async imports call the host's `async fn`s. See `docs/component-model.md` for the limitations.
 
 ### Changed

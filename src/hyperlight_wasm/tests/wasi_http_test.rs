@@ -34,6 +34,7 @@ use hyperlight_common::resource::BorrowedResourceGuard;
 use hyperlight_host::future::{self, FutureReader};
 use hyperlight_host::stream::{self, StreamReader};
 use hyperlight_wasm::{LoadedWasmSandbox, SandboxBuilder};
+use tokio::sync::Barrier;
 
 mod bindings {
     hyperlight_component_macro::host_bindgen!({
@@ -80,6 +81,8 @@ struct Response {
 struct Host {
     /// The durations that the guest waited for. A test clones it to check them.
     waits: Arc<Mutex<Vec<Duration>>>,
+    /// Holds the waits of the guest until enough of them overlap.
+    overlap: Option<Arc<Barrier>>,
 }
 
 impl cli::Types<Negative> for Host {}
@@ -128,9 +131,16 @@ impl MonotonicClock<Negative, Duration> for Host {
         unimplemented!()
     }
 
-    /// Record `how_long` and return without waiting.
+    /// Record `how_long`, and return without waiting for it, but only once enough calls overlap.
     async fn wait_for(sh: SyncHandle<Self>, how_long: Duration) {
-        sh.get(|host| host.waits.lock().unwrap().push(how_long));
+        let overlap = sh.get(|host| {
+            host.waits.lock().unwrap().push(how_long);
+            host.overlap.clone()
+        });
+
+        if let Some(overlap) = overlap {
+            overlap.wait().await;
+        }
     }
 }
 
@@ -666,4 +676,37 @@ fn handler_waits_before_answering() {
 
     assert_eq!(*waits.lock().unwrap(), [1_000_000]);
     assert_eq!(body, b"hello /wait");
+}
+
+/// Two calls of the handler overlap. The host ends their `wait-for` calls only once both wait.
+#[test]
+#[ignore = "needs a guest runtime built for the wasi:http service world"]
+fn handler_answers_two_requests_at_once() {
+    let mut sb = service_sandbox(Host {
+        overlap: Some(Arc::new(Barrier::new(2))),
+        ..Host::default()
+    });
+
+    let request = || {
+        let (contents, _) = stream::new();
+        let (trailers, _) = future::new();
+
+        Request {
+            path_with_query: Some("/wait".to_string()),
+            contents,
+            trailers,
+        }
+    };
+
+    let (first, second) = sb
+        .block_on(|sh| async {
+            tokio::try_join!(
+                Handler::handle(sh.clone(), request()),
+                Handler::handle(sh, request()),
+            )
+        })
+        .unwrap();
+
+    assert!(first.is_ok());
+    assert!(second.is_ok());
 }
