@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 * Fix calling a function that the loaded component does not export, such as a component built for another world. The call returns a `GuestFunctionNotFound` error instead of aborting the guest and poisoning the sandbox.
+* Fix a leak of host resources. When a component drops a handle that it owns, the host releases the value too. The guest runtime posts `<instance>#[resource-drop]R`, which generated bindings register. Hosts that use the C API must register it for each resource type `R` that the world imports.
 
 ## [v0.18.1] - 2026-12
 

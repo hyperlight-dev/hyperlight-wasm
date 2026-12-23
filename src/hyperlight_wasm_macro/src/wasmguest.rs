@@ -32,7 +32,8 @@ use hyperlight_component_util::etypes::{
 };
 use hyperlight_component_util::hl::{
     emit_fn_hl_name, emit_hl_marshal_param, emit_hl_marshal_readers, emit_hl_marshal_result,
-    emit_hl_unmarshal_param, emit_hl_unmarshal_readers, emit_hl_unmarshal_result, has_stream,
+    emit_hl_unmarshal_param, emit_hl_unmarshal_readers, emit_hl_unmarshal_result,
+    emit_resource_drop_hl_name, has_stream,
 };
 use hyperlight_component_util::rtypes;
 use proc_macro2::TokenStream;
@@ -225,8 +226,24 @@ fn emit_import_extern_decl<'b>(
                 let li = format_ident!("li{}", depth);
                 let edkn = ed.kebab_name;
                 let rtid = format_ident!("HostResource{rtidx}");
+
+                // Wasmtime runs the destructor when the component drops a
+                // handle that it owns.
+                let dtor = match emit_resource_drop_hl_name(&s.bound_vars[rtidx as usize]) {
+                    Some(hln) => quote! {
+                        |_, __rep| {
+                            ::hyperlight_guest_bin::host_comm::post_host(
+                                #hln,
+                                ::alloc::vec::Vec::from(u32::to_le_bytes(__rep)),
+                            )
+                            .map_err(|e| ::wasmtime::Error::msg(::alloc::format!("{} failed: {}", #hln, e.message)))
+                        }
+                    },
+                    None => quote! { |_, _| ::core::result::Result::Ok(()) },
+                };
+
                 quote! {
-                    #li.resource(#edkn, ::wasmtime::component::ResourceType::host::<#rtid>(), |_, _| { Ok(()) }).unwrap();
+                    #li.resource(#edkn, ::wasmtime::component::ResourceType::host::<#rtid>(), #dtor).unwrap();
                 }
             }
             _ => quote! {},

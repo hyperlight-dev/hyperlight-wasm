@@ -32,7 +32,7 @@ use hyperlight_common::access::SyncHandle;
 use hyperlight_common::component::Negative;
 use hyperlight_common::resource::BorrowedResourceGuard;
 use hyperlight_host::future::{self, FutureReader};
-use hyperlight_host::stream::{self, StreamReader};
+use hyperlight_host::stream::{self, StreamError, StreamReader};
 use hyperlight_wasm::{LoadedWasmSandbox, SandboxBuilder};
 use tokio::sync::Barrier;
 
@@ -709,4 +709,27 @@ fn handler_answers_two_requests_at_once() {
 
     assert!(first.is_ok());
     assert!(second.is_ok());
+}
+
+/// The handler drops the request that it gets, which drops the host's request and closes its body.
+#[test]
+#[ignore = "needs a guest runtime built for the wasi:http service world"]
+fn handler_drops_a_request() {
+    let mut sb = service_sandbox(Host::default());
+    let (contents, mut contents_writer) = stream::new();
+    let (trailers, _) = future::new();
+    let request = Request {
+        path_with_query: Some("/smoke".to_string()),
+        contents,
+        trailers,
+    };
+
+    let written = sb
+        .block_on(|sh| async {
+            Handler::handle(sh, request).await?.unwrap();
+            anyhow::Ok(contents_writer.write_all(b"ping").await)
+        })
+        .unwrap();
+
+    assert_eq!(written, Err(StreamError::ReaderClosed));
 }
