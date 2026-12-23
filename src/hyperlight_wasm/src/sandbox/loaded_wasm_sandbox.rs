@@ -17,7 +17,7 @@ limitations under the License.
 use std::fmt::Debug;
 use std::sync::Arc;
 
-use hyperlight_host::func::{ParameterTuple, SupportedReturnType};
+use hyperlight_host::func::ValueTuple;
 use hyperlight_host::hypervisor::InterruptHandle;
 use hyperlight_host::sandbox::{Callable, SandboxStatus};
 use hyperlight_host::{Result, Sandbox, log_then_return, new_error};
@@ -29,6 +29,9 @@ use crate::sandbox::metrics::{
     METRIC_ACTIVE_LOADED_WASM_SANDBOXES, METRIC_SANDBOX_LOADS, METRIC_SANDBOX_UNLOADS,
 };
 
+#[cfg(feature = "component_model_async")]
+mod block_on;
+
 /// A sandbox that has both a Wasm engine and an arbitrary Wasm module
 /// loaded into memory.
 ///
@@ -39,12 +42,26 @@ use crate::sandbox::metrics::{
 /// a new `LoadedWasmSandbox` -- either from another `WasmSandbox` or by
 /// calling `my_loaded_wasm_sandbox.devolve()?.evolve()?`
 pub struct LoadedWasmSandbox {
-    // inner is an Option<Sandbox> as we need to take ownership of it
+    // inner is an Option<Inner> as we need to take ownership of it
     // We implement drop on the LoadedWasmSandbox to decrement the count of Sandboxes when it is dropped
     // because of this we cannot implement drop without making inner an Option (alternatively we could make Sandbox Copy but that would introduce other issues)
-    inner: Option<Sandbox>,
+    inner: Option<Inner>,
     // The state the sandbox was in before loading a wasm module. Used for transitioning back to a `WasmSandbox` (unloading the wasm module).
     runtime_snapshot: Option<Snapshot<WasmSandbox>>,
+}
+
+/// The inner sandbox of a [`LoadedWasmSandbox`].
+// `Lent` only exists while a drive holds the sandbox, so boxing `Owned` would
+// add an allocation to every loaded sandbox for no gain.
+#[allow(clippy::large_enum_variant)]
+enum Inner {
+    /// The loaded sandbox owns the inner sandbox.
+    Owned(Sandbox),
+    /// [`BlockOn::run_until`](hyperlight_host::sandbox::BlockOn::run_until)
+    /// drives the inner sandbox and lends it back through this handle, so
+    /// guest calls from the drive's work still reach it.
+    #[cfg(feature = "component_model_async")]
+    Lent(hyperlight_common::access::SyncHandle<Sandbox>),
 }
 
 impl LoadedWasmSandbox {
@@ -67,13 +84,15 @@ impl LoadedWasmSandbox {
     /// from guest panics, memory violations, etc.), and the sandbox is marked
     /// as poisoned. This method then returns `PoisonedSandbox` on subsequent
     /// calls until the sandbox is recovered.
-    pub fn call_guest_function<Output: SupportedReturnType>(
+    pub fn call_guest_function<Output: ValueTuple>(
         &mut self,
         fn_name: &str,
-        params: impl ParameterTuple,
+        params: impl ValueTuple,
     ) -> Result<Output> {
         match &mut self.inner {
-            Some(inner) => inner.call(fn_name, params),
+            Some(Inner::Owned(inner)) => inner.call(fn_name, params),
+            #[cfg(feature = "component_model_async")]
+            Some(Inner::Lent(lent)) => lent.get(|inner| inner.call(fn_name, params)),
             None => log_then_return!("No inner Sandbox to call"),
         }
     }
@@ -94,8 +113,8 @@ impl LoadedWasmSandbox {
             .as_ref()
             .ok_or_else(|| new_error!("No runtime snapshot"))?;
         match &mut self.inner {
-            Some(inner) => Ok(Snapshot::loaded(inner.snapshot()?, runtime)),
-            None => log_then_return!("No inner Sandbox to snapshot"),
+            Some(Inner::Owned(inner)) => Ok(Snapshot::loaded(inner.snapshot()?, runtime)),
+            _ => log_then_return!("No inner Sandbox to snapshot"),
         }
     }
 
@@ -117,12 +136,12 @@ impl LoadedWasmSandbox {
     pub fn restore(&mut self, snapshot: Snapshot<LoadedWasmSandbox>) -> Result<()> {
         let runtime = snapshot.runtime_snapshot();
         match &mut self.inner {
-            Some(inner) => {
+            Some(Inner::Owned(inner)) => {
                 inner.restore(snapshot.inner())?;
                 self.runtime_snapshot = Some(runtime);
                 Ok(())
             }
-            None => log_then_return!("No inner Sandbox to restore"),
+            _ => log_then_return!("No inner Sandbox to restore"),
         }
     }
 
@@ -135,10 +154,9 @@ impl LoadedWasmSandbox {
     /// new module is loaded, so a poisoned sandbox can be recovered
     /// by unloading and reloading a module.
     pub fn unload_module(mut self) -> Result<WasmSandbox> {
-        let sandbox = self
-            .inner
-            .take()
-            .ok_or_else(|| new_error!("No inner Sandbox to unload"))?;
+        let Some(Inner::Owned(sandbox)) = self.inner.take() else {
+            return Err(new_error!("No inner Sandbox to unload"));
+        };
 
         let snapshot = self
             .runtime_snapshot
@@ -157,7 +175,7 @@ impl LoadedWasmSandbox {
         metrics::gauge!(METRIC_ACTIVE_LOADED_WASM_SANDBOXES).increment(1);
         metrics::counter!(METRIC_TOTAL_LOADED_WASM_SANDBOXES).increment(1);
         Ok(LoadedWasmSandbox {
-            inner: Some(inner),
+            inner: Some(Inner::Owned(inner)),
             runtime_snapshot: Some(runtime_snapshot),
         })
     }
@@ -165,7 +183,7 @@ impl LoadedWasmSandbox {
     /// Get a handle to the interrupt handler for this sandbox,
     /// capable of interrupting guest execution.
     pub fn interrupt_handle(&self) -> Result<Arc<dyn InterruptHandle>> {
-        if let Some(inner) = &self.inner {
+        if let Some(Inner::Owned(inner)) = &self.inner {
             Ok(inner.interrupt_handle())
         } else {
             Err(new_error!(
@@ -181,8 +199,8 @@ impl LoadedWasmSandbox {
     /// Returns an error if the sandbox is in an invalid state.
     pub fn status(&self) -> Result<SandboxStatus> {
         match &self.inner {
-            Some(inner) => Ok(inner.status()),
-            None => log_then_return!("No inner Sandbox to check status"),
+            Some(Inner::Owned(inner)) => Ok(inner.status()),
+            _ => log_then_return!("No inner Sandbox to check status"),
         }
     }
 
@@ -216,10 +234,10 @@ impl LoadedWasmSandbox {
 }
 
 impl Callable for LoadedWasmSandbox {
-    fn call<Output: SupportedReturnType>(
+    fn call<Output: ValueTuple>(
         &mut self,
         func_name: &str,
-        args: impl ParameterTuple,
+        args: impl ValueTuple,
     ) -> Result<Output> {
         self.call_guest_function(func_name, args)
     }
@@ -236,6 +254,16 @@ impl Debug for LoadedWasmSandbox {
         f.debug_struct("LoadedWasmSandbox")
             .field("inner", &self.inner)
             .finish()
+    }
+}
+
+impl Debug for Inner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Inner::Owned(sandbox) => f.debug_tuple("Owned").field(sandbox).finish(),
+            #[cfg(feature = "component_model_async")]
+            Inner::Lent(_) => f.debug_tuple("Lent").finish_non_exhaustive(),
+        }
     }
 }
 
@@ -629,5 +657,79 @@ mod tests {
         }
 
         loaded_wasm_sandbox
+    }
+
+    // Runs only in builds with `WIT_WORLD` set, through `just examples-components`.
+    #[cfg(component)]
+    mod component {
+        use hyperlight_common::flatbuffer_wrappers::guest_error::ErrorCode;
+
+        use super::*;
+
+        mod bindings {
+            hyperlight_component_macro::host_bindgen!({
+                path: "../tests/rust_guests/component_sample/wit/component-world.wasm",
+            });
+        }
+
+        use bindings::component_sample::example::{Adder, ExampleExports};
+
+        struct State;
+
+        impl bindings::component_sample::example::Host<hyperlight_common::component::Negative> for State {
+            fn r#print(&mut self, _message: String) {}
+
+            fn r#host_function(&mut self, input: String) -> String {
+                input
+            }
+        }
+
+        #[allow(refining_impl_trait)]
+        impl
+            bindings::component_sample::example::ExampleImports<
+                hyperlight_common::component::Negative,
+            > for State
+        {
+            type Host = State;
+
+            fn r#host(&mut self) -> &mut Self {
+                self
+            }
+        }
+
+        /// Calling a function that the loaded component does not export
+        /// returns an error without poisoning the sandbox.
+        #[test]
+        fn missing_export_returns_an_error() -> Result<()> {
+            let mut proto = SandboxBuilder::new()
+                .with_guest_scratch_size(100 * 1024 * 1024)
+                .build()?;
+            let rt = bindings::register_host_functions(&mut proto, State)?;
+
+            // The greeter component imports the `host` interface of the
+            // `example` world, but exports `greeter` instead of `adder`.
+            let sb = proto
+                .load_runtime()?
+                .load_module(get_wasm_module_path("greeter_sample.aot")?)?;
+            let mut wrapped = bindings::ExampleSandbox::new(sb, rt);
+            let error = ExampleExports::adder(&mut wrapped)
+                .add(1, 2)
+                .unwrap_err()
+                .downcast::<HyperlightError>()
+                .unwrap();
+
+            let HyperlightError::GuestError(code, message) = error else {
+                panic!("expected a guest error, got: {error:?}");
+            };
+
+            assert_eq!(code, ErrorCode::GuestFunctionNotFound);
+            assert_eq!(
+                message,
+                "the loaded component does not export component-sample:example/adder#add"
+            );
+
+            assert!(!wrapped.sb.with_sync(|sb| sb.status())?.is_poisoned());
+            Ok(())
+        }
     }
 }

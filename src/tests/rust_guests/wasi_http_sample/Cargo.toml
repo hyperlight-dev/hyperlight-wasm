@@ -1,0 +1,12 @@
+[package]
+name = "wasi_http_sample"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+wit-bindgen = { version = "0.60.0", features = ["async-spawn"] }
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace] # indicate that this crate is not part of any workspace

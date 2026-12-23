@@ -173,6 +173,12 @@ fn build_wasm_runtime() -> PathBuf {
             .arg("wasmtime_latest");
     }
 
+    // Add --features component_model_async if the component_model_async feature is enabled.
+    // It enables wasmtime_latest, so the runtime is built with the latest version.
+    if std::env::var("CARGO_FEATURE_COMPONENT_MODEL_ASYNC").is_ok() {
+        cmd = cmd.arg("--features").arg("component_model_async");
+    }
+
     // Add --features gdb if the gdb feature is enabled for this build script
     if std::env::var("CARGO_FEATURE_GDB").is_ok() {
         cmd = cmd.arg("--features").arg("gdb");

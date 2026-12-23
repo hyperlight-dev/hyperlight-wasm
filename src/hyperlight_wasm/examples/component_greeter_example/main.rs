@@ -69,7 +69,7 @@ fn main() {
     let mod_path = get_wasm_module_path("greeter_sample.aot").unwrap();
     let sb = sb.load_module(mod_path).unwrap();
 
-    let mut wrapped = bindings::GreeterWorldSandbox { sb, rt };
+    let mut wrapped = bindings::GreeterWorldSandbox::new(sb, rt);
 
     let instance = bindings::component_sample::example::GreeterWorldExports::greeter(&mut wrapped);
 

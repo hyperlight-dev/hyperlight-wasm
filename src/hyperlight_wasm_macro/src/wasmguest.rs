@@ -21,22 +21,87 @@ limitations under the License.
 //    from the guest properly. (the current issue is that since the
 //    host-interaction code is fused with the wasmtime-interface code,
 //    it is impossible to come up with an <I: Imports> to instantiate
-//    the `Resources` struct with.)
+//    the table of those resources with.)
 
 use hyperlight_component_util::emit::{
     FnName, ResolvedBoundVar, State, WitName, kebab_to_fn, kebab_to_namespace, kebab_to_type,
     kebab_to_var, split_wit_name,
 };
 use hyperlight_component_util::etypes::{
-    self, Component, Defined, ExternDecl, ExternDesc, Handleable, Instance, Tyvar,
+    Component, Defined, ExternDecl, ExternDesc, Func, Handleable, Instance, TypeBound, Tyvar,
 };
 use hyperlight_component_util::hl::{
-    emit_fn_hl_name, emit_hl_marshal_param, emit_hl_marshal_result, emit_hl_unmarshal_param,
-    emit_hl_unmarshal_result,
+    emit_fn_hl_name, emit_hl_marshal_param, emit_hl_marshal_readers, emit_hl_marshal_result,
+    emit_hl_unmarshal_param, emit_hl_unmarshal_readers, emit_hl_unmarshal_result,
+    emit_resource_drop_hl_name, has_stream,
 };
-use hyperlight_component_util::{resource, rtypes};
+use hyperlight_component_util::rtypes;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
+
+/// Whether a parameter of `ft` holds a stream or a future, whose readers a
+/// call passes in a list after the parameters.
+fn params_have_stream(ft: &Func) -> bool {
+    ft.params.iter().any(|p| has_stream(&p.ty))
+}
+
+/// Whether the result of `ft` holds a stream or a future, whose readers a call
+/// returns in a list next to the result.
+fn result_has_stream(ft: &Func) -> bool {
+    ft.result.as_ref().is_some_and(has_stream)
+}
+
+/// The Rust type of the encoded result of a call of `ft`, with the list of its
+/// readers if it holds a stream or a future.
+fn emit_encoded_result_type(ft: &Func) -> TokenStream {
+    if result_has_stream(ft) {
+        quote! { (::alloc::vec::Vec<u8>, ::alloc::vec::Vec<::hyperlight_common::stream::StreamReader<u8>>) }
+    } else {
+        quote! { ::alloc::vec::Vec<u8> }
+    }
+}
+
+/// The tuple type in which Wasmtime passes the result of `ft`.
+fn emit_wasmtime_result_type(s: &mut State, ft: &Func) -> TokenStream {
+    if ft.result.is_none() {
+        return quote! { () };
+    }
+
+    let rt = rtypes::emit_func_result(s, &ft.result);
+    quote! { (#rt,) }
+}
+
+/// Whether `ed` is a function that is async or passes a stream or a future,
+/// or an instance with one.
+fn extern_needs_component_model_async(ed: &ExternDecl) -> bool {
+    match &ed.desc {
+        ExternDesc::Func(ft) => ft.async_ || params_have_stream(ft) || result_has_stream(ft),
+        ExternDesc::Instance(it) => it.exports.iter().any(extern_needs_component_model_async),
+        ExternDesc::CoreModule(_) | ExternDesc::Type(_) | ExternDesc::Component(_) => false,
+    }
+}
+
+/// Whether the glue for `ct` needs the runtime's `component_model_async`
+/// feature, which provides the stream bridge and concurrent host functions.
+///
+/// The glue names the bridge's readers in each type that holds a stream or
+/// a future: in the types that the world defines, which include those of
+/// its instances, and in the types that its functions pass. Async functions
+/// need Wasmtime's component model async support and Hyperlight's async calls.
+fn needs_component_model_async(ct: &Component) -> bool {
+    let defines_stream = ct
+        .uvars
+        .iter()
+        .chain(&ct.instance.evars)
+        .any(|tv| matches!(&tv.bound, TypeBound::Eq(Defined::Value(vt)) if has_stream(vt)));
+
+    defines_stream
+        || ct
+            .imports
+            .iter()
+            .chain(&ct.instance.unqualified.exports)
+            .any(extern_needs_component_model_async)
+}
 
 // Emit code to register this particular extern definition with the
 // wasmtime linker, calling through Hyperlight.
@@ -59,37 +124,98 @@ fn emit_import_extern_decl<'b>(
                 .iter()
                 .map(|p| rtypes::emit_value(s, &p.ty))
                 .collect::<Vec<_>>();
-            let (pds, pus) = ft.params.iter()
-                .map(|p| {
-                    let id = kebab_to_var(p.name.name);
-                    let pd = quote! { #id };
-                    let pu = emit_hl_marshal_param(s, id, &p.ty);
-                    (pd, quote! { ::hyperlight_common::flatbuffer_wrappers::function_types::ParameterValue::VecBytes(#pu) })
-                })
-                .unzip::<_, _, Vec<_>, Vec<_>>();
-            let ret = format_ident!("ret");
-            let is_ret_empty = ft.result.is_none();
-            let ur = if is_ret_empty {
-                quote! { () }
+            let pds = ft
+                .params
+                .iter()
+                .map(|p| kebab_to_var(p.name.name))
+                .collect::<Vec<_>>();
+            let mut pus = ft
+                .params
+                .iter()
+                .map(|p| emit_hl_marshal_param(s, kebab_to_var(p.name.name), &p.ty))
+                .collect::<Vec<_>>();
+
+            // The readers of the streams and futures in the arguments go to
+            // the host in a list after them.
+            let marshal_readers = if params_have_stream(ft) {
+                pus.push(quote! { __hl_readers });
+                emit_hl_marshal_readers()
             } else {
-                let ur = emit_hl_unmarshal_result(s, ret.clone(), &ft.result);
-                quote! { ({ #ur },) }
+                TokenStream::new()
             };
-            let rt = if is_ret_empty {
-                quote! { () }
+
+            let ret = format_ident!("__ret");
+            let ret_type = emit_encoded_result_type(ft);
+            let ur = emit_hl_unmarshal_result(s, ret.clone(), &ft.result);
+            let ur = ft.result.as_ref().map(|_| quote! { #ur, });
+            let rt = emit_wasmtime_result_type(s, ft);
+
+            if ft.async_ {
+                // The bridge converts streams and futures in the store of the
+                // call.
+                let (accessor, args) = if params_have_stream(ft) {
+                    let args = quote! {
+                        __hl_accessor.with(|mut __hl_bridge_cx| {
+                            #marshal_readers
+                            (#(#pus,)*)
+                        })
+                    };
+
+                    (quote! { __hl_accessor }, args)
+                } else {
+                    (quote! { _ }, quote! { (#(#pus,)*) })
+                };
+
+                // The component runs on while the host works. A failed call
+                // traps. Wasmtime and Hyperlight have async calls only with
+                // the feature, so without it the statement is compiled out,
+                // and the `compile_error!` stays the only error.
+                quote! {
+                    #[cfg(feature = "component_model_async")]
+                    #li.func_wrap_concurrent::<(#(#pts,)*), #rt, _>(#edkn, |#accessor, (#(#pds,)*)| {
+                        let __hl_args = #args;
+
+                        ::alloc::boxed::Box::pin(async move {
+                            ::hyperlight_guest_bin::host_comm::call_host_async_with(
+                                #fname,
+                                __hl_args,
+                                |#ret: #ret_type| (#ur),
+                            )
+                            .await
+                            .map_err(|e| ::wasmtime::format_err!("async import {} failed: {}", #fname, e.message))
+                        })
+                    }).unwrap();
+                }
             } else {
-                let rt = rtypes::emit_func_result(s, &ft.result);
-                quote! { (#rt,) }
-            };
-            quote! {
-                #li.func_wrap::<_, (#(#pts,)*), #rt>(#edkn, |_, (#(#pds,)*)| {
-                    let #ret = call_host_function::<Vec<u8>>(
-                        #fname,
-                        ::core::option::Option::Some(vec![#(#pus,)*]),
-                        ::hyperlight_common::flatbuffer_wrappers::function_types::ReturnType::VecBytes,
-                    ).unwrap();
-                    ::core::result::Result::Ok(#ur)
-                }).unwrap();
+                // The readers of the streams and futures in the result come
+                // back in a list next to it.
+                let unmarshal_readers = if result_has_stream(ft) {
+                    let unmarshal_readers = emit_hl_unmarshal_readers();
+
+                    quote! {
+                        let (#ret, __hl_readers) = #ret;
+                        #unmarshal_readers
+                    }
+                } else {
+                    TokenStream::new()
+                };
+
+                // The bridge converts streams and futures in the store of the
+                // call.
+                let cx = if params_have_stream(ft) || result_has_stream(ft) {
+                    quote! { mut __hl_bridge_cx }
+                } else {
+                    quote! { _ }
+                };
+
+                quote! {
+                    #li.func_wrap::<_, (#(#pts,)*), #rt>(#edkn, |#cx, (#(#pds,)*)| {
+                        #marshal_readers
+                        let #ret = ::hyperlight_guest_bin::host_comm::call_host::<#ret_type>(#fname, (#(#pus,)*)).unwrap();
+                        #unmarshal_readers
+                        ::core::result::Result::Ok((#ur))
+                    }).unwrap();
+                }
             }
         }
         ExternDesc::Type(t) => match t {
@@ -100,8 +226,24 @@ fn emit_import_extern_decl<'b>(
                 let li = format_ident!("li{}", depth);
                 let edkn = ed.kebab_name;
                 let rtid = format_ident!("HostResource{rtidx}");
+
+                // Wasmtime runs the destructor when the component drops a
+                // handle that it owns.
+                let dtor = match emit_resource_drop_hl_name(&s.bound_vars[rtidx as usize]) {
+                    Some(hln) => quote! {
+                        |_, __rep| {
+                            ::hyperlight_guest_bin::host_comm::post_host(
+                                #hln,
+                                ::alloc::vec::Vec::from(u32::to_le_bytes(__rep)),
+                            )
+                            .map_err(|e| ::wasmtime::Error::msg(::alloc::format!("{} failed: {}", #hln, e.message)))
+                        }
+                    },
+                    None => quote! { |_, _| ::core::result::Result::Ok(()) },
+                };
+
                 quote! {
-                    #li.resource(#edkn, ::wasmtime::component::ResourceType::host::<#rtid>(), |_, _| { Ok(()) });
+                    #li.resource(#edkn, ::wasmtime::component::ResourceType::host::<#rtid>(), #dtor).unwrap();
                 }
             }
             _ => quote! {},
@@ -138,52 +280,125 @@ fn emit_export_extern_decl<'b>(
     match &ed.desc {
         ExternDesc::CoreModule(_) => panic!("core module (im/ex)ports are not supported"),
         ExternDesc::Func(ft) => {
+            if let FnName::Associated(_, _) = kebab_to_fn(ed.kebab_name) {
+                panic!("resources exported from wasm not yet supported");
+            }
+
             let fname = emit_fn_hl_name(s, ed.kebab_name);
-            let n = match kebab_to_fn(ed.kebab_name) {
-                FnName::Plain(n) => n,
-                FnName::Associated(_, _) => {
-                    panic!("resources exported from wasm not yet supported")
-                }
-            };
             let nlit = ed.kebab_name;
-            let pts = ft.params.iter().map(|_| quote! { ::hyperlight_common::flatbuffer_wrappers::function_types::ParameterType::VecBytes }).collect::<Vec<_>>();
-            let pwts = ft
+            let pts = ft
                 .params
                 .iter()
                 .map(|p| rtypes::emit_value(s, &p.ty))
                 .collect::<Vec<_>>();
-            let (pds, pus) = ft.params.iter().enumerate()
-                .map(|(i, p)| {
+            let mut pds = ft
+                .params
+                .iter()
+                .map(|p| {
                     let id = kebab_to_var(p.name.name);
-                    let pd = quote! { let ::hyperlight_common::flatbuffer_wrappers::function_types::ParameterValue::VecBytes(#id) = &fc.parameters.as_ref().unwrap()[#i] else { panic!("invariant violation: host passed non-VecBytes core hyperlight argument"); }; };
-                    let pu = emit_hl_unmarshal_param(s, id, &p.ty);
-                    (pd, pu)
+                    quote! { #id: ::alloc::vec::Vec<u8> }
                 })
-                .unzip::<_, _, Vec<_>, Vec<_>>();
+                .collect::<Vec<_>>();
+            let pus = ft
+                .params
+                .iter()
+                .map(|p| emit_hl_unmarshal_param(s, kebab_to_var(p.name.name), &p.ty))
+                .collect::<Vec<_>>();
+
+            // The readers of the streams and futures in the arguments come
+            // from the host in a list after them, and the bridge converts
+            // them in the store of the call.
+            let (unmarshal_readers, params) = if params_have_stream(ft) {
+                pds.push(quote! {
+                    __hl_readers: ::alloc::vec::Vec<::hyperlight_common::stream::StreamReader<u8>>
+                });
+
+                (
+                    emit_hl_unmarshal_readers(),
+                    quote! {
+                        {
+                            let mut __hl_bridge_cx = &mut *__store;
+                            (#(#pus,)*)
+                        }
+                    },
+                )
+            } else {
+                (TokenStream::new(), quote! { (#(#pus,)*) })
+            };
+
+            // A component built for another world may lack the export, and
+            // the call then fails without entering the component.
+            let missing_export = format!("the loaded component does not export {fname}");
+            let missing_export = quote! {
+                ::hyperlight_guest::error::HyperlightGuestError::new(
+                    ::hyperlight_common::flatbuffer_wrappers::guest_error::ErrorCode::GuestFunctionNotFound,
+                    ::alloc::string::String::from(#missing_export),
+                )
+            };
+
             let get_instance = path.iter().map(|export| quote! {
-                let instance_idx = Some(instance.get_export_index(&mut *store, instance_idx.as_ref(), #export).unwrap());
+                let __instance_idx = ::core::option::Option::Some(__instance.get_export_index(&mut *__store, __instance_idx.as_ref(), #export).ok_or_else(|| #missing_export)?);
             }).collect::<Vec<_>>();
-            let (function_call, ret) = emit_wasm_function_call(s, &ft.result, pwts, pus);
+
+            let ret = format_ident!("__ret");
+            let ret_pat = ft.result.as_ref().map(|_| quote! { #ret, });
+            let rt = emit_wasmtime_result_type(s, ft);
             let marshal_result = emit_hl_marshal_result(s, ret.clone(), &ft.result);
-            quote! {
-                fn #n(fc: ::hyperlight_common::flatbuffer_wrappers::function_call::FunctionCall) -> ::hyperlight_guest::error::Result<::hyperlight_common::flatbuffer_wrappers::function_types::ReturnValue> {
-                    #(#pds)*
-                    let mut store = CUR_STORE.lock(); let mut store = store.as_mut().unwrap();
-                    let instance = CUR_INSTANCE.lock(); let mut instance = instance.unwrap();
-                    let instance_idx = None;
-                    #(#get_instance;)*
-                    let func_idx = instance.get_export_index(&mut *store, instance_idx.as_ref(), #nlit).unwrap();
-                    #function_call
-                    ::core::result::Result::Ok(::hyperlight_common::flatbuffer_wrappers::function_types::ReturnValue::VecBytes(#marshal_result))
+
+            // The arguments are evaluated before the call, since they may
+            // borrow the store to convert streams and futures.
+            let prepare_call = quote! {
+                #unmarshal_readers
+                let mut __store = CUR_STORE.lock();
+                let __store = __store.as_mut().unwrap();
+                let __instance = CUR_INSTANCE.lock().unwrap();
+                let __instance_idx = ::core::option::Option::None;
+                #(#get_instance)*
+                let __func_idx = __instance.get_export_index(&mut *__store, __instance_idx.as_ref(), #nlit).ok_or_else(|| #missing_export)?;
+                let __func = __instance
+                    .get_typed_func::<(#(#pts,)*), #rt>(&mut *__store, __func_idx)
+                    .map_err(crate::map_wasmtime_error)?;
+                let __hl_params = #params;
+            };
+
+            if ft.async_ {
+                // The lock of the store drops before the task awaits the call.
+                quote! {
+                    #[cfg(feature = "component_model_async")]
+                    ::hyperlight_guest_bin::guest_function::register::register_async_fn(#fname, |#(#pds),*| async move {
+                        let __call = {
+                            #prepare_call
+                            crate::component::concurrent::call_async(&__func, &mut *__store, __hl_params, |(#ret_pat)| #marshal_result)?
+                        };
+
+                        __call.await
+                    });
                 }
-                ::hyperlight_guest_bin::guest_function::register::register_function(
-                    ::hyperlight_guest_bin::guest_function::definition::GuestFunctionDefinition::new(
-                        #fname.to_string(),
-                        ::alloc::vec![#(#pts),*],
-                        ::hyperlight_common::flatbuffer_wrappers::function_types::ReturnType::VecBytes,
-                        #n
-                    )
-                );
+            } else {
+                // The readers of the streams and futures in the result go to
+                // the host in a list next to it.
+                let marshal_result = if result_has_stream(ft) {
+                    let marshal_readers = emit_hl_marshal_readers();
+
+                    quote! {
+                        {
+                            let mut __hl_bridge_cx = &mut *__store;
+                            #marshal_readers
+                            (#marshal_result, __hl_readers)
+                        }
+                    }
+                } else {
+                    marshal_result
+                };
+                let ret_type = emit_encoded_result_type(ft);
+
+                quote! {
+                    ::hyperlight_guest_bin::guest_function::register::register_fn(#fname, |#(#pds),*| -> ::hyperlight_guest::error::Result<#ret_type> {
+                        #prepare_call
+                        let (#ret_pat) = crate::component::concurrent::call(&__func, &mut *__store, __hl_params)?;
+                        ::core::result::Result::Ok(#marshal_result)
+                    });
+                }
             }
         }
         ExternDesc::Type(_) => {
@@ -200,53 +415,6 @@ fn emit_export_extern_decl<'b>(
             panic!("nested components not yet supported in rust bindings");
         }
     }
-}
-
-fn emit_wasm_function_call(
-    s: &mut State,
-    result: &etypes::Result,
-    pwts: Vec<TokenStream>,
-    pus: Vec<TokenStream>,
-) -> (TokenStream, proc_macro2::Ident) {
-    let ret = format_ident!("ret");
-
-    // if the result is empty we don't want a return result with `get_typed_func`
-    let rwt = match result {
-        None => {
-            quote! {
-                let func = instance
-                    .get_typed_func::<(#(#pwts,)*), ()>(&mut *store, func_idx)
-                    .map_err(crate::map_wasmtime_error)?;
-                func.call(&mut *store, (#(#pus,)*))
-                    .map_err(crate::map_wasmtime_error)?;
-                // Explicit post_return is only needed for Wasmtime 36 LTS; Wasmtime 45
-                // calls post-return from TypedFunc::call and makes post_return a no-op.
-                // https://github.com/bytecodealliance/wasmtime/pull/12498
-                #[cfg(feature = "wasmtime_lts")]
-                func.post_return(&mut *store)
-                    .map_err(crate::map_wasmtime_error)?;
-            }
-        }
-        _ => {
-            let r = rtypes::emit_func_result(s, result);
-            quote! {
-                let func = instance
-                    .get_typed_func::<(#(#pwts,)*), ((#r,))>(&mut *store, func_idx)
-                    .map_err(crate::map_wasmtime_error)?;
-                let #ret = func.call(&mut *store, (#(#pus,)*))
-                    .map_err(crate::map_wasmtime_error)?
-                    .0;
-                // Explicit post_return is only needed for Wasmtime 36 LTS; Wasmtime 45
-                // calls post-return from TypedFunc::call and makes post_return a no-op.
-                // https://github.com/bytecodealliance/wasmtime/pull/12498
-                #[cfg(feature = "wasmtime_lts")]
-                func.post_return(&mut *store)
-                    .map_err(crate::map_wasmtime_error)?;
-            }
-        }
-    };
-
-    (rwt, ret)
 }
 
 // Emit code to register each export of the given instance with the
@@ -295,25 +463,12 @@ fn emit_export_instance<'b>(
 }
 
 // Emit:
-// - a resource table for all resource exported by this component, to
-//   keep track of resources sent to the host
 // - code to register each import with the wasmtime linker
 // - code to register each export with Hyperlight
 fn emit_component<'b>(s: &mut State<'_, 'b>, wn: WitName, ct: &Component<'b>) -> TokenStream {
     let mut s = s.with_cursor(wn.namespace_idents());
-    let ns = wn.namespace_path();
-    let r#trait = kebab_to_type(wn.name);
-    let import_trait = format_ident!("{}Imports", r#trait);
-    let export_trait = format_ident!("{}Exports", r#trait);
     s.positivity_param = Some(quote! { ::hyperlight_common::component::Positive });
 
-    resource::emit_tables(
-        &mut s,
-        format_ident!("{}Resources", kebab_to_type(wn.name)),
-        quote! { #ns::#import_trait<::hyperlight_common::component::Negative> + ::core::marker::Send + 'static },
-        Some(quote! { #ns::#export_trait<::hyperlight_common::component::Positive, I> }),
-        true,
-    );
     s.root_mod
         .items
         .extend(s.bound_vars.iter().enumerate().map(|(i, _)| {
@@ -364,4 +519,13 @@ pub fn emit_toplevel<'b>(s: &mut State<'_, 'b>, n: &str, ct: &Component<'b>) {
             #tokens
         }
     });
+
+    // The runtime has the bridge and async calls only with the feature, so name
+    // the missing feature instead of failing to resolve them.
+    if needs_component_model_async(ct) {
+        s.root_mod.items.extend(quote! {
+            #[cfg(not(feature = "component_model_async"))]
+            ::core::compile_error!("this world uses streams, futures, or async functions, which need the `component_model_async` feature");
+        });
+    }
 }

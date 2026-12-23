@@ -51,9 +51,7 @@ use alloc::vec::Vec;
 use alloc::{format, vec};
 
 use bytes::Bytes;
-use hyperlight_common::flatbuffer_wrappers::function_types::{
-    ParameterType, ParameterValue, ReturnType, ReturnValue,
-};
+use hyperlight_common::flatbuffer_wrappers::function_types::{smallvec, Value, ValueType, Values};
 use hyperlight_common::flatbuffer_wrappers::guest_error::ErrorCode;
 use hyperlight_guest::error::{HyperlightGuestError, Result};
 use spin::Mutex;
@@ -230,33 +228,35 @@ fn to_val_bytes<'a, C: AsContextMut>(
 pub fn hl_param_to_val<C: AsContextMut>(
     mut ctx: C,
     get_export: impl Fn(&mut C, &str) -> Option<Extern>,
-    param: &ParameterValue,
+    param: &Value,
 ) -> Result<Val> {
     match param {
-        ParameterValue::Int(i) => Ok(Val::I32(*i)),
-        ParameterValue::UInt(u) => Ok(Val::I32(*u as i32)),
-        ParameterValue::Long(l) => Ok(Val::I64(*l)),
-        ParameterValue::ULong(u) => Ok(Val::I64(*u as i64)),
-        ParameterValue::Bool(b) => Ok(Val::I32(if *b { 1 } else { 0 })),
-        ParameterValue::Float(f) => Ok(Val::F32(f.to_bits())),
-        ParameterValue::Double(f) => Ok(Val::F64(f.to_bits())),
-        ParameterValue::String(s) => {
+        Value::Int(i) => Ok(Val::I32(*i)),
+        Value::UInt(u) => Ok(Val::I32(*u as i32)),
+        Value::Long(l) => Ok(Val::I64(*l)),
+        Value::ULong(u) => Ok(Val::I64(*u as i64)),
+        Value::Bool(b) => Ok(Val::I32(if *b { 1 } else { 0 })),
+        Value::Float(f) => Ok(Val::F32(f.to_bits())),
+        Value::Double(f) => Ok(Val::F64(f.to_bits())),
+        Value::String(s) => {
             let s = CString::new(s.as_str()).unwrap();
             let nbytes = s.count_bytes() + 1; // include the NUL terminator
             let addr = malloc(&mut ctx, &get_export, nbytes)?;
             write(&mut ctx, &get_export, addr, s.as_bytes_with_nul())?;
             Ok(Val::I32(addr))
         }
-        ParameterValue::VecBytes(b) => {
-            to_val_bytes(&mut ctx, get_export, core::iter::once(b.as_ref()))
-        }
-        ParameterValue::ByteChunks(bs) => {
-            to_val_bytes(&mut ctx, get_export, bs.iter().map(|x| x.as_ref()))
-        }
+        Value::VecBytes(b) => to_val_bytes(&mut ctx, get_export, core::iter::once(b.as_ref())),
+        Value::ByteChunks(bs) => to_val_bytes(&mut ctx, get_export, bs.iter().map(|x| x.as_ref())),
+        Value::StreamReader(_) | Value::StreamReaders(_) => Err(HyperlightGuestError::new(
+            ErrorCode::GuestError,
+            "Wasm module functions do not support stream parameters".to_string(),
+        )),
     }
 }
 
-/// Convert guest function return values to hyperlight return value.
+/// Convert guest function return values to hyperlight return values.
+///
+/// `rt` is the type of the single returned value, or `None` when the function returns nothing.
 ///
 /// For String and VecBytes return types, the guest has allocated memory in its own memory space
 /// and returned pointers. The host takes ownership of these allocations and tracks them for
@@ -265,12 +265,13 @@ pub fn hl_param_to_val<C: AsContextMut>(
 pub fn val_to_hl_result<C: AsContextMut>(
     mut ctx: C,
     get_export: impl Fn(&mut C, &str) -> Option<Extern>,
-    rt: ReturnType,
+    rt: Option<ValueType>,
     rvs: &[Val],
-) -> Result<ReturnValue> {
-    if let ReturnType::Void = rt {
-        return Ok(ReturnValue::Void(()));
-    }
+) -> Result<Values> {
+    let Some(rt) = rt else {
+        return Ok(Values::new());
+    };
+
     let mut get_bytes = |ret| {
         // Track this allocation so it can be freed on next VM entry
         track_return_value_allocation(ret);
@@ -281,18 +282,19 @@ pub fn val_to_hl_result<C: AsContextMut>(
         read(&mut ctx, &get_export, ret + 4, &mut bytes)?;
         Result::Ok(bytes)
     };
-    match (rt, rvs[0]) {
-        (ReturnType::Int, Val::I32(i)) => Ok(ReturnValue::Int(i)),
-        (ReturnType::UInt, Val::I32(u)) => Ok(ReturnValue::UInt(u as u32)),
-        (ReturnType::Long, Val::I64(l)) => Ok(ReturnValue::Long(l)),
-        (ReturnType::ULong, Val::I64(u)) => Ok(ReturnValue::ULong(u as u64)),
+
+    let value = match (rt, rvs[0]) {
+        (ValueType::Int, Val::I32(i)) => Value::Int(i),
+        (ValueType::UInt, Val::I32(u)) => Value::UInt(u as u32),
+        (ValueType::Long, Val::I64(l)) => Value::Long(l),
+        (ValueType::ULong, Val::I64(u)) => Value::ULong(u as u64),
         /* todo: get_flatbuffer_result_from_bool is missing */
-        (ReturnType::Float, Val::F32(f)) => Ok(ReturnValue::Float(f32::from_bits(f))),
-        (ReturnType::Double, Val::F64(f)) => Ok(ReturnValue::Double(f64::from_bits(f))),
-        (ReturnType::String, Val::I32(p)) => {
+        (ValueType::Float, Val::F32(f)) => Value::Float(f32::from_bits(f)),
+        (ValueType::Double, Val::F64(f)) => Value::Double(f64::from_bits(f)),
+        (ValueType::String, Val::I32(p)) => {
             // Track this allocation so it can be freed on next VM entry
             track_return_value_allocation(p);
-            Ok(ReturnValue::String(
+            Value::String(
                 read_cstr(&mut ctx, &get_export, p)?
                     .to_str()
                     .map_err(|e| {
@@ -302,22 +304,24 @@ pub fn val_to_hl_result<C: AsContextMut>(
                         )
                     })?
                     .to_string(),
+            )
+        }
+        (ValueType::VecBytes, Val::I32(ret)) => Value::VecBytes(get_bytes(ret)?),
+        (ValueType::ByteChunks, Val::I32(ret)) => {
+            Value::ByteChunks(vec![Bytes::from_owner(get_bytes(ret)?)])
+        }
+        (_, _) => {
+            return Err(HyperlightGuestError::new(
+                ErrorCode::GuestError,
+                format!(
+                    "Hyperlight/wasm function return type combination unsupported: {:?} / {:?}",
+                    rt, rvs[0]
+                ),
             ))
         }
-        (ReturnType::VecBytes, Val::I32(ret)) => Ok(ReturnValue::VecBytes(get_bytes(ret)?)),
-        (ReturnType::ByteChunks, Val::I32(ret)) => {
-            Ok(ReturnValue::ByteChunks(vec![Bytes::from_owner(get_bytes(
-                ret,
-            )?)]))
-        }
-        (_, _) => Err(HyperlightGuestError::new(
-            ErrorCode::GuestError,
-            format!(
-                "Hyperlight/wasm function return type combination unsupported: {:?} / {:?}",
-                rt, rvs[0]
-            ),
-        )),
-    }
+    };
+
+    Ok(smallvec![value])
 }
 
 fn val_to_bytes<'a, C: AsContextMut>(
@@ -346,14 +350,14 @@ pub fn val_to_hl_param<'a, C: AsContextMut>(
     ctx: &mut C,
     get_export: impl Fn(&mut C, &str) -> Option<Extern>,
     state: &mut (impl Iterator<Item = &'a Val>, Option<u32>),
-    pt: &ParameterType,
-) -> Option<ParameterValue> {
+    pt: &ValueType,
+) -> Option<Value> {
     let ps = &mut state.0;
     let last_vec_len = &mut state.1;
     if let Some(l) = *last_vec_len {
-        if *pt == ParameterType::Int {
+        if *pt == ValueType::Int {
             *last_vec_len = None;
-            return Some(ParameterValue::Int(l as i32));
+            return Some(Value::Int(l as i32));
         } else {
             panic!("Host function details missing expected vector buffer length");
         }
@@ -362,27 +366,27 @@ pub fn val_to_hl_param<'a, C: AsContextMut>(
         panic!("Host function call missing parameter of type {:?}", pt);
     };
     match (pt, v) {
-        (ParameterType::Int, Val::I32(i)) => Some(ParameterValue::Int(*i)),
-        (ParameterType::UInt, Val::I32(u)) => Some(ParameterValue::UInt(*u as u32)),
-        (ParameterType::Long, Val::I64(l)) => Some(ParameterValue::Long(*l)),
-        (ParameterType::ULong, Val::I64(u)) => Some(ParameterValue::ULong(*u as u64)),
-        (ParameterType::Bool, Val::I32(b)) => Some(ParameterValue::Bool(*b == 0)),
-        (ParameterType::Float, Val::F32(f)) => Some(ParameterValue::Float(f32::from_bits(*f))),
-        (ParameterType::Double, Val::F64(f)) => Some(ParameterValue::Double(f64::from_bits(*f))),
-        (ParameterType::String, Val::I32(p)) => Some(ParameterValue::String(
+        (ValueType::Int, Val::I32(i)) => Some(Value::Int(*i)),
+        (ValueType::UInt, Val::I32(u)) => Some(Value::UInt(*u as u32)),
+        (ValueType::Long, Val::I64(l)) => Some(Value::Long(*l)),
+        (ValueType::ULong, Val::I64(u)) => Some(Value::ULong(*u as u64)),
+        (ValueType::Bool, Val::I32(b)) => Some(Value::Bool(*b == 0)),
+        (ValueType::Float, Val::F32(f)) => Some(Value::Float(f32::from_bits(*f))),
+        (ValueType::Double, Val::F64(f)) => Some(Value::Double(f64::from_bits(*f))),
+        (ValueType::String, Val::I32(p)) => Some(Value::String(
             read_cstr(ctx, &get_export, *p)
                 .unwrap()
                 .to_str()
                 .unwrap()
                 .to_string(),
         )),
-        (ParameterType::VecBytes, Val::I32(p)) => {
+        (ValueType::VecBytes, Val::I32(p)) => {
             let bs = val_to_bytes(ctx, get_export, ps, last_vec_len, *p);
-            Some(ParameterValue::VecBytes(bs))
+            Some(Value::VecBytes(bs))
         }
-        (ParameterType::ByteChunks, Val::I32(p)) => {
+        (ValueType::ByteChunks, Val::I32(p)) => {
             let bs = val_to_bytes(ctx, get_export, ps, last_vec_len, *p);
-            Some(ParameterValue::ByteChunks(vec![Bytes::from_owner(bs)]))
+            Some(Value::ByteChunks(vec![Bytes::from_owner(bs)]))
         }
         (_, _) => panic!(
             "Host function return type combination unsupported: {:?} / {:?}",
@@ -400,25 +404,28 @@ pub fn val_to_hl_param<'a, C: AsContextMut>(
 pub fn hl_return_to_val<C: AsContextMut>(
     ctx: &mut C,
     get_export: impl Fn(&mut C, &str) -> Option<Extern>,
-    rv: ReturnValue,
+    rv: Value,
 ) -> Result<Val> {
     match rv {
-        ReturnValue::Int(i) => Ok(Val::I32(i)),
-        ReturnValue::UInt(u) => Ok(Val::I32(u as i32)),
-        ReturnValue::Long(l) => Ok(Val::I64(l)),
-        ReturnValue::ULong(u) => Ok(Val::I64(u as i64)),
-        ReturnValue::Bool(b) => Ok(Val::I32(if b { 1 } else { 0 })),
-        ReturnValue::Float(f) => Ok(Val::F32(f.to_bits())),
-        ReturnValue::Double(f) => Ok(Val::F64(f.to_bits())),
-        ReturnValue::String(s) => {
+        Value::Int(i) => Ok(Val::I32(i)),
+        Value::UInt(u) => Ok(Val::I32(u as i32)),
+        Value::Long(l) => Ok(Val::I64(l)),
+        Value::ULong(u) => Ok(Val::I64(u as i64)),
+        Value::Bool(b) => Ok(Val::I32(if b { 1 } else { 0 })),
+        Value::Float(f) => Ok(Val::F32(f.to_bits())),
+        Value::Double(f) => Ok(Val::F64(f.to_bits())),
+        Value::String(s) => {
             let s = CString::new(s.as_str()).unwrap();
             let nbytes = s.count_bytes() + 1; // include the NUL terminator
             let addr = malloc(ctx, &get_export, nbytes)?;
             write(ctx, &get_export, addr, s.as_bytes_with_nul())?;
             Ok(Val::I32(addr))
         }
-        ReturnValue::VecBytes(b) => to_val_bytes(ctx, get_export, core::iter::once(b.as_ref())),
-        ReturnValue::ByteChunks(bs) => to_val_bytes(ctx, get_export, bs.iter().map(|x| x.as_ref())),
-        ReturnValue::Void(()) => Ok(Val::I32(0)),
+        Value::VecBytes(b) => to_val_bytes(ctx, get_export, core::iter::once(b.as_ref())),
+        Value::ByteChunks(bs) => to_val_bytes(ctx, get_export, bs.iter().map(|x| x.as_ref())),
+        Value::StreamReader(_) | Value::StreamReaders(_) => Err(HyperlightGuestError::new(
+            ErrorCode::GuestError,
+            "Wasm module host functions do not support stream results".to_string(),
+        )),
     }
 }

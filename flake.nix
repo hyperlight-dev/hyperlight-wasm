@@ -126,6 +126,8 @@
             };
             "src/tests/rust_guests/rust_wasm_samples/Cargo.toml" = {
             };
+            "src/tests/rust_guests/wasi_http_sample/Cargo.toml" = {
+            };
           };
           manifestDeps = lib.mapAttrsToList (manifest: importArguments:
             let lockPath = builtins.replaceStrings [ "toml" ] [ "lock" ] manifest; in

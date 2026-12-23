@@ -218,6 +218,10 @@ void hlw_result_set(hlw_result *result, hlw_bytes data);
  * also called if registration fails. `env` must be usable, and `finalizer`
  * callable, from any thread. `finalizer` must not call into `sandbox`,
  * because it can run while the sandbox is in use.
+ *
+ * Register `<instance>#[resource-drop]R` with one parameter for each
+ * resource type `R` that the world imports. The guest calls it with the
+ * handle when the component drops an `own<R>`. Its result is ignored.
  */
 HLW_MUST_USE
 hlw_error *hlw_sandbox_register(hlw_sandbox *sandbox, const char *name,

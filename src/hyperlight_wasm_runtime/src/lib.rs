@@ -19,7 +19,7 @@ limitations under the License.
 
 extern crate alloc;
 
-use alloc::string::ToString;
+use alloc::format;
 
 use hyperlight_common::flatbuffer_wrappers::guest_error::ErrorCode;
 use hyperlight_guest::error::HyperlightGuestError;
@@ -41,7 +41,8 @@ extern crate wasmtime_lts as wasmtime;
 // Keep this conversion local: HyperlightGuestError is owned by hyperlight-guest,
 // so this crate cannot implement From<wasmtime::Error> for it.
 pub(crate) fn map_wasmtime_error(error: wasmtime::Error) -> HyperlightGuestError {
-    HyperlightGuestError::new(ErrorCode::GuestError, error.to_string())
+    // The outermost error of a trap is its backtrace, so include the causes.
+    HyperlightGuestError::new(ErrorCode::GuestError, format!("{error:#}"))
 }
 
 mod platform;

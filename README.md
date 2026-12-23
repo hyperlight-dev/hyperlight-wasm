@@ -71,7 +71,7 @@ let mut proto = SandboxBuilder::new().build()?;
 let rt = bindings::register_host_functions(&mut proto, state)?;
 
 let sb = proto.load_runtime()?.load_module("greeter.aot")?;
-let mut wrapped = bindings::GreeterWorldSandbox { sb, rt };
+let mut wrapped = bindings::GreeterWorldSandbox::new(sb, rt);
 let greeter = bindings::example::greeter::GreeterWorldExports::greeter(&mut wrapped);
 
 let greeting = greeter.greet("World".to_string())?;

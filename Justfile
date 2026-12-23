@@ -7,6 +7,8 @@ latest-release:= if os() == "windows" {"$(git tag -l --sort=v:refname | select -
 wit-world := if os() == "windows" { "$env:WIT_WORLD=\"" + justfile_directory() + "\\src\\tests\\rust_guests\\component_sample\\wit\\component-world.wasm" + "\";" } else { "WIT_WORLD=" + justfile_directory() + "/src/tests/rust_guests/component_sample/wit/component-world.wasm" }
 wit-world-c := if os() == "windows" { "$env:WIT_WORLD=\"" + justfile_directory() + "\\src\\tests\\c_guests\\wasmsamples\\components\\runcomponent-world.wasm" + "\";" } else { "WIT_WORLD=" + justfile_directory() + "/src/tests/c_guests/wasmsamples/components/runcomponent-world.wasm" }
 wit-world-name-greeter := if os() == "windows" { "$env:WIT_WORLD_NAME=\"greeter-world\";" } else { "WIT_WORLD_NAME=greeter-world" }
+wit-world-wasi-http := if os() == "windows" { "$env:WIT_WORLD=\"" + justfile_directory() + "\\src\\tests\\rust_guests\\wasi_http_sample\\wit\\wasi-http.wit" + "\";" } else { "WIT_WORLD=" + justfile_directory() + "/src/tests/rust_guests/wasi_http_sample/wit/wasi-http.wit" }
+wit-world-name-service := if os() == "windows" { "$env:WIT_WORLD_NAME=\"service\";" } else { "WIT_WORLD_NAME=service" }
 
 set windows-shell := ["pwsh.exe", "-NoLogo", "-Command"]
 
@@ -64,20 +66,27 @@ build-pulley-rust-wasm-examples target=default-target features="": (mkdir-redist
 build-rust-component-examples target=default-target features="": (compile-wit)
     rustup target add wasm32-unknown-unknown
     cd ./src/tests/rust_guests/component_sample && cargo build --profile={{ if target == "debug" {"dev"} else { target } }}
-    cargo run -p hyperlight-wasm-aot compile {{ if features =~ "gdb" {"--debug"} else {""} }} {{ if features =~ "wasmtime_latest" {"--wasmtime-version latest"} else {""} }} --component ./src/tests/rust_guests/component_sample/target/wasm32-unknown-unknown/{{ target }}/component_sample.wasm ./build/{{ target }}/component_sample.aot
+    cargo run -p hyperlight-wasm-aot compile {{ if features =~ "gdb" {"--debug"} else {""} }} {{ if features =~ "wasmtime_latest" {"--wasmtime-version latest"} else {""} }} {{ if features =~ "component_model_async" {"--component-model-async"} else {""} }} --component ./src/tests/rust_guests/component_sample/target/wasm32-unknown-unknown/{{ target }}/component_sample.wasm ./build/{{ target }}/component_sample.aot
     cd ./src/tests/rust_guests/greeter_sample && cargo build --profile={{ if target == "debug" {"dev"} else { target } }}
-    cargo run -p hyperlight-wasm-aot compile {{ if features =~ "gdb" {"--debug"} else {""} }} {{ if features =~ "wasmtime_latest" {"--wasmtime-version latest"} else {""} }} --component ./src/tests/rust_guests/greeter_sample/target/wasm32-unknown-unknown/{{ target }}/greeter_sample.wasm ./build/{{ target }}/greeter_sample.aot
+    cargo run -p hyperlight-wasm-aot compile {{ if features =~ "gdb" {"--debug"} else {""} }} {{ if features =~ "wasmtime_latest" {"--wasmtime-version latest"} else {""} }} {{ if features =~ "component_model_async" {"--component-model-async"} else {""} }} --component ./src/tests/rust_guests/greeter_sample/target/wasm32-unknown-unknown/{{ target }}/greeter_sample.wasm ./build/{{ target }}/greeter_sample.aot
 
 build-pulley-rust-component-examples target=default-target features="": (compile-wit)
     rustup target add wasm32-unknown-unknown
     cd ./src/tests/rust_guests/component_sample && cargo build --profile={{ if target == "debug" {"dev"} else { target } }}
-    cargo run -p hyperlight-wasm-aot compile --pulley {{ if features =~ "gdb" {"--debug"} else {""} }} {{ if features =~ "wasmtime_latest" {"--wasmtime-version latest"} else {""} }} --component ./src/tests/rust_guests/component_sample/target/wasm32-unknown-unknown/{{ target }}/component_sample.wasm ./build/{{ target }}/component_sample.aot
+    cargo run -p hyperlight-wasm-aot compile --pulley {{ if features =~ "gdb" {"--debug"} else {""} }} {{ if features =~ "wasmtime_latest" {"--wasmtime-version latest"} else {""} }} {{ if features =~ "component_model_async" {"--component-model-async"} else {""} }} --component ./src/tests/rust_guests/component_sample/target/wasm32-unknown-unknown/{{ target }}/component_sample.wasm ./build/{{ target }}/component_sample.aot
+
+# Builds the wasi:http sample, which uses component-model async and so needs the latest Wasmtime.
+build-wasi-http-sample target=default-target features="": (mkdir-redist target)
+    rustup target add wasm32-unknown-unknown
+    cd ./src/tests/rust_guests/wasi_http_sample && cargo build --profile={{ if target == "debug" {"dev"} else { target } }}
+    cargo run -p hyperlight-wasm-aot compile {{ if features =~ "gdb" {"--debug"} else {""} }} --wasmtime-version latest --component-model-async --component ./src/tests/rust_guests/wasi_http_sample/target/wasm32-unknown-unknown/{{ target }}/wasi_http_sample.wasm ./build/{{ target }}/wasi_http_sample.aot
 
 check target=default-target: ensure-cargo-hyperlight ensure-guest-toolchain
     cargo check --profile={{ if target == "debug" {"dev"} else { target } }}
     cd src/tests/rust_guests/rust_wasm_samples  && cargo check --profile={{ if target == "debug" {"dev"} else { target } }}
     cd src/tests/rust_guests/component_sample  && cargo check --profile={{ if target == "debug" {"dev"} else { target } }}
     cd src/tests/rust_guests/greeter_sample  && cargo check --profile={{ if target == "debug" {"dev"} else { target } }}
+    cd src/tests/rust_guests/wasi_http_sample  && cargo check --profile={{ if target == "debug" {"dev"} else { target } }}
     cd src/hyperlight_wasm_runtime && cargo hyperlight check --profile={{ if target == "debug" {"dev"} else { target } }}
     cd src/hyperlight_wasm_macro && cargo check --profile={{ if target == "debug" {"dev"} else { target } }}
 
@@ -86,6 +95,7 @@ fmt-check:
     cd src/tests/rust_guests/rust_wasm_samples && rustup toolchain install nightly -c rustfmt && cargo +nightly fmt -v --all -- --check
     cd src/tests/rust_guests/component_sample && rustup toolchain install nightly -c rustfmt && cargo +nightly fmt -v --all -- --check
     cd src/tests/rust_guests/greeter_sample && rustup toolchain install nightly -c rustfmt && cargo +nightly fmt -v --all -- --check
+    cd src/tests/rust_guests/wasi_http_sample && rustup toolchain install nightly -c rustfmt && cargo +nightly fmt -v --all -- --check
     cd src/hyperlight_wasm_runtime && rustup toolchain install nightly -c rustfmt && cargo +nightly fmt -v --all -- --check
     cd src/hyperlight_wasm_macro && rustup toolchain install nightly -c rustfmt && cargo +nightly fmt -v --all -- --check
 
@@ -95,6 +105,7 @@ fmt:
     cd src/tests/rust_guests/rust_wasm_samples &&  cargo +nightly fmt -v --all
     cd src/tests/rust_guests/component_sample &&  cargo +nightly fmt -v --all
     cd src/tests/rust_guests/greeter_sample &&  cargo +nightly fmt -v --all
+    cd src/tests/rust_guests/wasi_http_sample &&  cargo +nightly fmt -v --all
     cd src/hyperlight_wasm_runtime && cargo +nightly fmt -v --all
     cd src/hyperlight_wasm_macro && cargo +nightly fmt -v --all
 
@@ -113,8 +124,9 @@ clippy target=default-target: ensure-cargo-hyperlight ensure-guest-toolchains
     cd src/tests/rust_guests/rust_wasm_samples &&  cargo clippy --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --all-features -- -D warnings
     cd src/tests/rust_guests/component_sample &&  cargo clippy --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --all-features -- -D warnings
     cd src/tests/rust_guests/greeter_sample &&  cargo clippy --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --all-features -- -D warnings
+    cd src/tests/rust_guests/wasi_http_sample &&  cargo clippy --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --all-features -- -D warnings
     # hyperlight_wasm_runtime has mutually exclusive wasmtime features, so we run clippy for each separately with all other features
-    cd src/hyperlight_wasm_runtime/latest && cargo hyperlight clippy --manifest-path ../Cargo.toml --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --no-default-features --features wasmtime_latest{{clippy-runtime-features}},pulley -- -D warnings
+    cd src/hyperlight_wasm_runtime/latest && cargo hyperlight clippy --manifest-path ../Cargo.toml --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --no-default-features --features wasmtime_latest{{clippy-runtime-features}},pulley,component_model_async -- -D warnings
     cd src/hyperlight_wasm_runtime && cargo hyperlight clippy --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --no-default-features --features wasmtime_lts{{clippy-runtime-features}} -- -D warnings
     cd src/hyperlight_wasm_macro && cargo clippy --profile={{ if target == "debug" {"dev"} else { target } }} --all-targets --all-features -- -D warnings
 
@@ -131,6 +143,13 @@ test target=default-target features="": (test-aot target)
 # Runs the standalone AOT CLI regression tests without a hypervisor.
 test-aot target=default-target:
     cargo test --locked -p hyperlight-wasm-aot --profile={{ if target == "debug" {"dev"} else { target } }}
+
+# Runs the wasi:http smoke test. It enables component_model_async, which needs the latest Wasmtime.
+test-wasi-http target=default-target features="": (build-wasi-http-sample target features) (test-wasi-http-prebuilt target features)
+
+# Runs the wasi:http smoke test on the wasi_http_sample that build-wasi-http-sample builds.
+test-wasi-http-prebuilt target=default-target features="":
+    {{ wit-world-wasi-http }} {{ wit-world-name-service }} cargo test -p hyperlight-wasm {{ if features =="" {''} else {"--no-default-features -F kvm -F " + features } }} -F component_model_async --profile={{ if target == "debug" {"dev"} else { target } }} --test wasi_http_test -- --include-ignored
 
 set-env-command := if os() == "windows" { "$env:" } else { "export " }
 # Cargo launches test and example binaries through the runner in this variable.
@@ -157,9 +176,11 @@ examples-ci target=default-target features="": (examples-modules target features
 
 # Runs the examples-ci examples on the modules build-ci-examples builds.
 examples-ci-prebuilt target=default-target features="": (run-examples-modules target features) (run-examples-components target features) (use-pulley-examples target) (run-examples-pulley target features)
+    {{ if features =~ "wasmtime_latest" { "just test-wasi-http-prebuilt " + target + " " + features } else { "" } }}
 
 # Builds every module the CI build jobs load for the given profiles. C modules build in release
-# only. Pulley builds go to build/<profile>/pulley.
+# only. Pulley builds go to build/<profile>/pulley. The wasi:http sample builds only with
+# wasmtime_latest.
 build-ci-examples features="" profiles="debug release": (build-wasm-examples "release" features)
     #!/usr/bin/env bash
     set -euo pipefail
@@ -174,17 +195,22 @@ build-ci-examples features="" profiles="debug release": (build-wasm-examples "re
         mv build/$target/rust_wasm_samples.aot build/$target/component_sample.aot build/$target/pulley/
         just build-rust-wasm-examples $target {{ features }}
         just build-rust-component-examples $target {{ features }}
+        if [[ "{{ features }}" == *wasmtime_latest* ]]; then
+            just build-wasi-http-sample $target {{ features }}
+        fi
     done
 
 [private]
 use-pulley-examples target=default-target:
     {{ if os() == "windows" { "Copy-Item -Force" } else { "cp" } }} build/{{ target }}/pulley/*.aot build/{{ target }}/
 
+# Builds and runs the component examples. With wasmtime_latest, it also runs the wasi:http smoke test.
 examples-components target=default-target features="": (build-rust-component-examples target features) (run-examples-components target features)
+    {{ if features =~ "wasmtime_latest" { "just test-wasi-http " + target + " " + features } else { "" } }}
 
 run-examples-components target=default-target features="":
     {{ wit-world }} cargo run {{ if features =="" {''} else {"--no-default-features -F kvm -F " + features } }} --profile={{ if target == "debug" {"dev"} else { target } }} --example component_example
-    {{ wit-world }} cargo test -p hyperlight-wasm {{ if features =="" {''} else {"--no-default-features -F kvm -F " + features } }} -F experimental_runtime_file --profile={{ if target == "debug" {"dev"} else { target } }} --lib snapshot::tests::component
+    {{ wit-world }} cargo test -p hyperlight-wasm {{ if features =="" {''} else {"--no-default-features -F kvm -F " + features } }} -F experimental_runtime_file --profile={{ if target == "debug" {"dev"} else { target } }} --lib -- snapshot::tests::component loaded_wasm_sandbox::tests::component
     {{ wit-world-c }} cargo run {{ if features =="" {''} else {"--no-default-features -F kvm -F " + features } }} --profile={{ if target == "debug" {"dev"} else { target } }} --example c-component
     {{ wit-world }} {{ wit-world-name-greeter }} cargo run {{ if features =="" {''} else {"--no-default-features -F kvm -F " + features } }} --profile={{ if target == "debug" {"dev"} else { target } }} --example component_greeter_example
     {{ wit-world }} cargo test -p hyperlight-wasm-capi {{ if features =="" {''} else {"--no-default-features -F kvm -F " + features } }} --profile={{ if target == "debug" {"dev"} else { target } }} -- --include-ignored

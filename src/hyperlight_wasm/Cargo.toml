@@ -56,6 +56,10 @@ name = "component_greeter_example"
 path = "examples/component_greeter_example/main.rs"
 test = true
 
+[[test]]
+name = "wasi_http_test"
+required-features = ["component_model_async"]
+
 [dependencies]
 hyperlight-host.workspace = true
 hyperlight-common.workspace = true
@@ -65,7 +69,7 @@ once_cell = "1.21.4"
 tracing = "0.1.44"
 log = "0.4"
 cfg-if = "1"
-metrics = "0.24.5"
+metrics = "0.25.1"
 env_logger = "0.11.10"
 hyperlight-wasm-runtime.workspace = true
 serde = { version = "1.0", features = ["derive"] }
@@ -76,14 +80,15 @@ windows = { version = "0.62", features = ["Win32_System_Threading"] }
 page_size = "0.6.0"
 
 [dev-dependencies]
+anyhow = "1.0"
 hyperlight-component-macro.workspace = true
 examples_common = { path = "../examples_common" }
 criterion = { version = "0.8.2", features = ["html_reports"] }
 crossbeam-queue = "0.3"
 blake3 = "1.8"
 toml = "1.1.0"
-metrics-util = "0.20.3"
-metrics-exporter-prometheus = "0.18"
+metrics-util = "0.21.0"
+metrics-exporter-prometheus = "0.19"
 opentelemetry = "0.33.1"
 opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "grpc-tonic"] }
 opentelemetry-semantic-conventions = "0.33"
@@ -126,6 +131,9 @@ pulley = []
 trace_guest = ["hyperlight-host/trace_guest"]
 # Use latest wasmtime instead of the default LTS version in wasm_runtime
 wasmtime_latest = []
+# Experimental: enable component-model async in wasm_runtime. Needs latest wasmtime.
+# Precompile components with `hyperlight-wasm-aot compile --component-model-async`.
+component_model_async = ["wasmtime_latest", "hyperlight-host/streams", "hyperlight-host/async-calls"]
 # SandboxBuilder::with_runtime_file loads the guest runtime from a file
 experimental_runtime_file = ["dep:goblin"]
 

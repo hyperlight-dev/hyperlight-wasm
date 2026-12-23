@@ -50,7 +50,7 @@ fn wasm_component_guest_call_benchmark(c: &mut Criterion) {
 
     let bench_guest_function = |b: &mut Bencher<'_>| {
         let (sb, rt) = get_loaded_wasm_sandbox();
-        let mut wrapped = bindings::RuncomponentSandbox { sb, rt };
+        let mut wrapped = bindings::RuncomponentSandbox::new(sb, rt);
         let instance = bindings::example::runcomponent::RuncomponentExports::guest(&mut wrapped);
 
         b.iter(|| {

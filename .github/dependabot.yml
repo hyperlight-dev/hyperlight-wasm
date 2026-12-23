@@ -36,3 +36,11 @@ updates:
     target-branch: "main"
     labels:
       - "kind/dependencies"
+  - package-ecosystem: "cargo"
+    directory: "/src/tests/rust_guests/wasi_http_sample"
+    schedule:
+      interval: "daily"
+      time: "03:00"
+    target-branch: "main"
+    labels:
+      - "kind/dependencies"
