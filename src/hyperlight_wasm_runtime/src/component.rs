@@ -40,6 +40,19 @@ static CUR_LINKER: Mutex<Option<Linker<()>>> = Mutex::new(None);
 static CUR_STORE: Mutex<Option<Store<()>>> = Mutex::new(None);
 static CUR_INSTANCE: Mutex<Option<Instance>> = Mutex::new(None);
 
+// Wasmtime may wrap a failed import in a Wasm backtrace. Keep the
+// original Hyperlight code and message available for the host.
+#[derive(Debug)]
+pub(crate) struct HostCallError(pub(crate) HyperlightGuestError);
+
+impl core::fmt::Display for HostCallError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&self.0.message)
+    }
+}
+
+impl core::error::Error for HostCallError {}
+
 hyperlight_wasm_macro::wasm_guest_bindgen!();
 
 // dummy for compatibility with the module loading approach

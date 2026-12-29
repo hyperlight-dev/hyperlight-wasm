@@ -877,6 +877,7 @@ mod tests {
         }
 
         use bindings::component_sample::example::{Adder, ExampleExports};
+        use hyperlight_common::flatbuffer_wrappers::guest_error::ErrorCode;
 
         struct State;
 
@@ -899,6 +900,42 @@ mod tests {
             fn r#host(&mut self) -> &mut Self {
                 self
             }
+        }
+
+        fn check_host_call_error(size: usize, code: ErrorCode, expected: &str) -> Result<()> {
+            let module = get_wasm_module_path("component_sample.aot")?;
+            let mut proto = SandboxBuilder::new()
+                .with_guest_scratch_size(100 * 1024 * 1024)
+                .with_g2h_pool_pages(4)
+                .build()?;
+            let rt = bindings::register_host_functions(&mut proto, State)?;
+            let sb = proto.load_runtime()?.load_module(&module)?;
+            let mut wrapped = bindings::ExampleSandbox { sb, rt };
+            let error = ExampleExports::adder(&mut wrapped)
+                .call_host("x".repeat(size))
+                .unwrap_err();
+            let Some(HyperlightError::GuestError(kind, message)) = error.downcast_ref() else {
+                panic!("expected a guest error, got {error:?}");
+            };
+            assert_eq!(*kind, code);
+            assert!(message.contains(expected), "{message}");
+            Ok(())
+        }
+
+        #[test]
+        fn oversized_host_request_returns_guest_error() -> Result<()> {
+            // The request alone exceeds the three large G2H slots.
+            check_host_call_error(16 * 1024, ErrorCode::GuestError, "G2H call retry")
+        }
+
+        #[test]
+        fn oversized_host_response_returns_guest_error() -> Result<()> {
+            // The request occupies two large slots, leaving one for the echo.
+            check_host_call_error(
+                6 * 1024,
+                ErrorCode::HostFunctionError,
+                "Host response exceeds virtqueue capacity",
+            )
         }
 
         #[test]

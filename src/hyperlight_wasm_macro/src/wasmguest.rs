@@ -87,7 +87,7 @@ fn emit_import_extern_decl<'b>(
                         #fname,
                         ::core::option::Option::Some(vec![#(#pus,)*]),
                         ::hyperlight_common::flatbuffer_wrappers::function_types::ReturnType::VecBytes,
-                    ).unwrap();
+                    ).map_err(HostCallError)?;
                     ::core::result::Result::Ok(#ur)
                 }).unwrap();
             }

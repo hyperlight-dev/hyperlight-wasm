@@ -41,6 +41,11 @@ extern crate wasmtime_lts as wasmtime;
 // Keep this conversion local: HyperlightGuestError is owned by hyperlight-guest,
 // so this crate cannot implement From<wasmtime::Error> for it.
 pub(crate) fn map_wasmtime_error(error: wasmtime::Error) -> HyperlightGuestError {
+    #[cfg(component)]
+    let error = match error.downcast::<component::HostCallError>() {
+        Ok(host_error) => return host_error.0,
+        Err(error) => error,
+    };
     HyperlightGuestError::new(ErrorCode::GuestError, error.to_string())
 }
 
